@@ -5,7 +5,7 @@ import { z } from "zod";
 import { login } from "./auth.js";
 import { listCourses } from "./moodle.js";
 
-const server = new McpServer({ name: "tumcp", version: "0.2.0" });
+const server = new McpServer({ name: "tumcp", version: "0.3.0" });
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], isError });
 const errorText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);

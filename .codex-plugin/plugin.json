@@ -1,15 +1,26 @@
 {
   "name": "tumcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tools for interacting with TUM services (TUM Moodle) via an MCP server",
-  "author": { "name": "Ahmet Cüneyt Cam", "email": "camahmetcuneyt@gmail.com" },
-  "keywords": ["tum", "moodle", "mcp"],
+  "author": {
+    "name": "Ahmet Cüneyt Cam",
+    "email": "camahmetcuneyt@gmail.com"
+  },
+  "keywords": [
+    "tum",
+    "moodle",
+    "mcp"
+  ],
+  "skills": "./skills/",
   "mcpServers": "./.codex-mcp.json",
   "interface": {
     "displayName": "tuMCP",
-    "shortDescription": "TUM Moodle tools: log in and list your courses",
+    "shortDescription": "TUM Moodle tools and TUM thesis topic search",
     "developerName": "Ahmet Cüneyt Cam",
     "category": "Productivity",
-    "capabilities": ["Interactive", "Read"]
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ]
   }
 }

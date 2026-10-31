@@ -1,6 +1,6 @@
 # tuMCP
 
-An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. Iteration 1 covers **TUM Moodle**.
+An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle** (MCP tools) and **thesis topic search** (a skill).
 
 ## Tools
 
@@ -8,6 +8,14 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | --- | --- |
 | `tumLogin` | Opens Google Chrome on the TUM Shibboleth login page. After you sign in, the Moodle session is saved to `~/.tumcp/session.json`. |
 | `listCourses` | Lists your enrolled Moodle courses. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. |
+
+## Skills
+
+| Skill | Description |
+| --- | --- |
+| `tum-thesis-search` | Finds open thesis topics (Bachelor's, Master's, Guided Research, IDP) across all seven TUM schools. It searches the public API of [thesis.aet.cit.tum.de](https://thesis.aet.cit.tum.de) first, then the websites of every relevant chair, found via each school's chairs overview ([`references/schools.md`](skills/tum-thesis-search/references/schools.md)) or [professoren.tum.de](https://www.professoren.tum.de/en/professors/tum-schools). It needs no login, and the agent reads pages with its own web or shell tools. |
+
+TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is only reachable from the Munich university network or eduVPN, so it isn't searched yet.
 
 ## Requirements
 
@@ -48,8 +56,10 @@ Add to `opencode.json`:
 }
 ```
 
+The skill lives in `skills/tum-thesis-search/`. Copy or symlink it into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
+
 ### Any other MCP client
-Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`.
+Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`. If the client supports `SKILL.md` skills, point it at `skills/`.
 
 ## How it works
 
