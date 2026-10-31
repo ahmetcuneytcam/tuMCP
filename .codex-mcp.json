@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tum": {
+      "command": "node",
+      "args": ["./bin/tumcp.js"],
+      "cwd": "."
+    }
+  }
+}

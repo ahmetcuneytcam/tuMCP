@@ -1,0 +1,12 @@
+{
+  "name": "tumcp",
+  "version": "0.2.0",
+  "description": "Tools for interacting with TUM services (TUM Moodle) via an MCP server",
+  "mcpServers": {
+    "tum": {
+      "command": "node",
+      "args": ["${extensionPath}${/}bin${/}tumcp.js"],
+      "cwd": "${extensionPath}"
+    }
+  }
+}

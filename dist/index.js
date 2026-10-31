@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { login } from "./auth.js";
 import { listCourses } from "./moodle.js";
-const server = new McpServer({ name: "tumcp", version: "0.1.0" });
+const server = new McpServer({ name: "tumcp", version: "0.2.0" });
 const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 const errorText = (e) => text(e instanceof Error ? e.message : String(e), true);
 server.registerTool("tumLogin", {

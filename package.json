@@ -1,16 +1,16 @@
 {
   "name": "tumcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for TUM services (TUM Moodle)",
   "type": "module",
   "private": true,
   "main": "dist/index.js",
   "bin": {
-    "tumcp": "dist/index.js"
+    "tumcp": "bin/tumcp.js"
   },
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node bin/tumcp.js"
   },
   "engines": {
     "node": ">=20"
