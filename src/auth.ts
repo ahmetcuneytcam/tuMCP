@@ -22,7 +22,7 @@ export interface Session {
 }
 
 export class NotAuthenticatedError extends Error {
-  constructor(message = "Not logged in to TUM Moodle or the session expired. Call the `login` tool.") {
+  constructor(message = "Not logged in to TUM Moodle or the session expired. Call the `tumLogin` tool.") {
     super(message);
   }
 }

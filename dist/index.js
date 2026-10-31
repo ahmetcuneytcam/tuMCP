@@ -7,7 +7,7 @@ import { listCourses } from "./moodle.js";
 const server = new McpServer({ name: "tumcp", version: "0.1.0" });
 const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 const errorText = (e) => text(e instanceof Error ? e.message : String(e), true);
-server.registerTool("login", {
+server.registerTool("tumLogin", {
     description: "Log in to TUM Moodle via TUM Shibboleth. Opens a Chrome window where the user enters their TUM credentials; " +
         "the session is saved for later calls. Use when the user wants to authenticate or another tool reports the session expired.",
 }, async () => {

@@ -11,7 +11,7 @@ const text = (t: string, isError = false) => ({ content: [{ type: "text" as cons
 const errorText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
 
 server.registerTool(
-  "login",
+  "tumLogin",
   {
     description:
       "Log in to TUM Moodle via TUM Shibboleth. Opens a Chrome window where the user enters their TUM credentials; " +

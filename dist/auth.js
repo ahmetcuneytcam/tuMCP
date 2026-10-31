@@ -12,7 +12,7 @@ const SESSION_FILE = join(DATA_DIR, "session.json");
 const PROFILE_DIR = join(DATA_DIR, "chrome-profile");
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 export class NotAuthenticatedError extends Error {
-    constructor(message = "Not logged in to TUM Moodle or the session expired. Call the `login` tool.") {
+    constructor(message = "Not logged in to TUM Moodle or the session expired. Call the `tumLogin` tool.") {
         super(message);
     }
 }
