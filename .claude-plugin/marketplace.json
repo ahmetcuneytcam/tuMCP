@@ -1,0 +1,11 @@
+{
+  "name": "tumcp",
+  "owner": { "name": "Ahmet Cüneyt Cam", "email": "camahmetcuneyt@gmail.com" },
+  "plugins": [
+    {
+      "name": "tumcp",
+      "source": "./",
+      "description": "Tools for interacting with TUM services (TUM Moodle) via an MCP server"
+    }
+  ]
+}

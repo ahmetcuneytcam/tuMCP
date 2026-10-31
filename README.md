@@ -1,6 +1,6 @@
 # tuMCP
 
-An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Gemini CLI, Codex, OpenCode and any other MCP client. Iteration 1 covers **TUM Moodle**.
+An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. Iteration 1 covers **TUM Moodle**.
 
 ## Tools
 
@@ -20,23 +20,23 @@ Clone the repo. Every client runs the same launcher, `node /path/to/tuMCP/bin/tu
 
 ### Claude Code
 ```sh
-claude --plugin-dir /path/to/tuMCP
+claude plugin marketplace add OWNER/tuMCP
+claude plugin install tumcp@tumcp
 ```
-Manifest: `.claude-plugin/plugin.json` + `.mcp.json`.
-
-### Gemini CLI
-```sh
-gemini extensions link /path/to/tuMCP
-```
-Manifest: `gemini-extension.json`.
+Or for local development: `claude --plugin-dir /path/to/tuMCP`. Manifests: `.claude-plugin/` + `.mcp.json`.
 
 ### Codex
-Install it as a plugin (manifest: `.codex-plugin/plugin.json` + `.codex-mcp.json`), or add this to `~/.codex/config.toml`:
-```toml
-[mcp_servers.tum]
-command = "node"
-args = ["/path/to/tuMCP/bin/tumcp.js"]
+```sh
+codex plugin marketplace add OWNER/tuMCP   # or a local path
+codex plugin add tumcp@tumcp
 ```
+Manifests: `.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json` + `.codex-mcp.json`.
+
+### Antigravity CLI (`agy`)
+```sh
+agy plugin install /path/to/tuMCP
+```
+Manifests: `.antigravity-plugin/plugin.json` + `mcp_config.json`. Without the plugin: `agy mcp add tum node /path/to/tuMCP/bin/tumcp.js`.
 
 ### OpenCode
 Add to `opencode.json`:
@@ -65,4 +65,4 @@ npm run build
 npx @modelcontextprotocol/inspector node bin/tumcp.js
 ```
 
-When releasing, keep `version` in sync across `package.json`, `src/index.ts`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `gemini-extension.json`.
+When releasing, keep `version` in sync across `package.json`, `src/index.ts`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.antigravity-plugin/plugin.json`.
