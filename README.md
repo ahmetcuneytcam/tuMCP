@@ -20,14 +20,14 @@ Clone the repo. Every client runs the same launcher, `node /path/to/tuMCP/bin/tu
 
 ### Claude Code
 ```sh
-claude plugin marketplace add OWNER/tuMCP
+claude plugin marketplace add ahmetcuneytcam/tuMCP
 claude plugin install tumcp@tumcp
 ```
 Or for local development: `claude --plugin-dir /path/to/tuMCP`. Manifests: `.claude-plugin/` + `.mcp.json`.
 
 ### Codex
 ```sh
-codex plugin marketplace add OWNER/tuMCP   # or a local path
+codex plugin marketplace add ahmetcuneytcam/tuMCP   # or a local path
 codex plugin add tumcp@tumcp
 ```
 Manifests: `.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json` + `.codex-mcp.json`.
