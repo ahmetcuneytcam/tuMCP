@@ -2,6 +2,7 @@
   "name": "tumcp",
   "version": "0.3.0",
   "description": "MCP server for TUM services (TUM Moodle)",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "main": "dist/index.js",
