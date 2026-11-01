@@ -1,4 +1,4 @@
-import { getSession, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { getSession, isLoggedInUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
 const SESSION_ERRORS = new Set(["servicerequireslogin", "invalidsesskey", "requireloginerror"]);
 /** Calls a Moodle external function through the web UI's AJAX endpoint. */
 async function call(methodname, args) {
@@ -23,9 +23,60 @@ async function call(methodname, args) {
     }
     return result.data;
 }
+const MAX_REDIRECTS = 10;
+/**
+ * Fetches a Moodle page or file with the session cookie, following redirects within Moodle only.
+ * With `redirect: "manual"` the first redirect is returned as is (e.g. to read a link's target).
+ * Throws NotAuthenticatedError when Moodle bounces the request to a login page.
+ */
+export async function moodleFetch(pathOrUrl, opts = {}) {
+    const { cookie } = await getSession();
+    let url = new URL(pathOrUrl, MOODLE_URL);
+    for (let i = 0; i <= MAX_REDIRECTS; i++) {
+        const res = await fetch(url, {
+            redirect: "manual",
+            headers: { ...opts.headers, Cookie: `MoodleSession=${cookie}` },
+        });
+        const location = res.headers.get("location");
+        if (res.status < 300 || res.status >= 400 || res.status === 304 || !location) {
+            if (res.status >= 400) {
+                await res.body?.cancel();
+                throw new Error(`Moodle request failed: HTTP ${res.status} for ${url.href}`);
+            }
+            return res;
+        }
+        await res.body?.cancel();
+        const next = new URL(location, url);
+        if (next.host === MOODLE_HOST && !isLoggedInUrl(next))
+            throw new NotAuthenticatedError();
+        if (opts.redirect === "manual")
+            return new Response(null, { status: res.status, headers: res.headers });
+        if (next.host !== MOODLE_HOST)
+            throw new Error(`${url.href} redirected outside Moodle to ${next.href}`);
+        url = next;
+    }
+    throw new Error(`Too many redirects for ${pathOrUrl}`);
+}
+export async function moodlePage(pathOrUrl) {
+    return (await moodleFetch(pathOrUrl)).text();
+}
+/** Course structure (sections and activities in display order), as used by the course page itself. */
+export async function getCourseState(courseId) {
+    return JSON.parse(await call("core_courseformat_get_state", { courseid: courseId }));
+}
 const toIso = (unix) => (unix ? new Date(unix * 1000).toISOString() : null);
-export async function listCourses(classification = "all") {
+async function enrolledCourses(classification) {
     const { courses } = await call("core_course_get_enrolled_courses_by_timeline_classification", { classification, limit: 0, offset: 0, sort: "fullname" });
+    return courses;
+}
+export async function getCourse(courseId) {
+    const course = (await enrolledCourses("all")).find((c) => c.id === courseId);
+    if (!course)
+        throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
+    return course;
+}
+export async function listCourses(classification = "all") {
+    const courses = await enrolledCourses(classification);
     return courses.map((c) => ({
         id: c.id,
         fullname: c.fullname,

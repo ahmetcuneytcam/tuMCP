@@ -8,11 +8,13 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | --- | --- |
 | `tumLogin` | Opens Google Chrome on the TUM Shibboleth login page. After you sign in, the Moodle session is saved to `~/.tumcp/session.json`. |
 | `listCourses` | Lists your enrolled Moodle courses. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. |
+| `downloadCourse` | Downloads a course into `<destination>/<course name>/`: files, folders, pages, section texts and labels, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Files that changed on Moodle are reported first and only overwritten with `overwriteAll` or `overwritePaths`. |
 
 ## Skills
 
 | Skill | Description |
 | --- | --- |
+| `tum-download-course` | Guides the agent through `downloadCourse`: asks where to save the course and which extras to include, then confirms before overwriting files that changed on Moodle. |
 | `tum-thesis-search` | Finds open thesis topics (Bachelor's, Master's, Guided Research, IDP) across all seven TUM schools. It searches the public API of [thesis.aet.cit.tum.de](https://thesis.aet.cit.tum.de) first, then the websites of every relevant chair, found via each school's chairs overview ([`references/schools.md`](skills/tum-thesis-search/references/schools.md)) or [professoren.tum.de](https://www.professoren.tum.de/en/professors/tum-schools). It needs no login, and the agent reads pages with its own web or shell tools. |
 
 TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is only reachable from the Munich university network or eduVPN, so it isn't searched yet.
@@ -56,7 +58,7 @@ Add to `opencode.json`:
 }
 ```
 
-The skill lives in `skills/tum-thesis-search/`. Copy or symlink it into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
+The skills live in `skills/`. Copy or symlink them into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
 
 ### Any other MCP client
 Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`. If the client supports `SKILL.md` skills, point it at `skills/`.
@@ -66,6 +68,21 @@ Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]
 TUM Moodle has the Moodle mobile web service disabled, so there is no API token. Instead, `tumLogin` drives a real Chrome window (via `playwright-core`, using your installed Chrome). It captures the `MoodleSession` cookie and `sesskey`, and the tools then call Moodle's AJAX endpoint (`/lib/ajax/service.php`), the same API the Moodle web UI uses.
 
 The Chrome profile lives in `~/.tumcp/chrome-profile`, so while your TUM IdP session is still valid, logging in again needs no typing. Moodle sessions expire after a while; tools then return an error telling the agent to call `tumLogin`.
+
+`downloadCourse` reads the course structure from `core_courseformat_get_state` (AJAX) and fetches pages and files with the session cookie, the same way your browser does. The course folder looks like this:
+
+```
+<course name>/
+  README.md               course summary, links to all sections
+  .tumcp-manifest.json    what was downloaded, used for updates
+  00 - General/
+    _section.md           section text, labels, activity descriptions and links (regenerated each sync)
+    Slides 1.pdf
+    <folder name>/...
+    <page name>.md
+```
+
+The manifest gives every item a stable key and stores its SHA-1 (which Moodle sends as the file's ETag). Updates use conditional requests, so unchanged files aren't downloaded again, and identical files attached in several places are stored once.
 
 ## Development
 

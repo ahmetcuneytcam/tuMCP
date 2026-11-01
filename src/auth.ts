@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const MOODLE_URL = "https://www.moodle.tum.de";
-const MOODLE_HOST = new URL(MOODLE_URL).host;
+export const MOODLE_HOST = new URL(MOODLE_URL).host;
 const LOGIN_URL =
   `${MOODLE_URL}/Shibboleth.sso/Login` +
   `?providerId=${encodeURIComponent("https://tumidp.lrz.de/idp/shibboleth")}` +
@@ -28,7 +28,7 @@ export class NotAuthenticatedError extends Error {
 }
 
 /** True once the browser has landed on a logged-in Moodle page. */
-function isLoggedInUrl(url: URL): boolean {
+export function isLoggedInUrl(url: URL): boolean {
   return (
     url.host === MOODLE_HOST &&
     !url.pathname.startsWith("/auth/") &&

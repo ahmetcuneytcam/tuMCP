@@ -1,0 +1,356 @@
+import { parse, type HTMLElement } from "node-html-parser";
+import TurndownService from "turndown";
+import { posix } from "node:path";
+import { NotAuthenticatedError } from "./auth.js";
+import { getCourse, getCourseState, moodleFetch, moodlePage, type CourseState } from "./moodle.js";
+import { CourseStore, sanitize } from "./store.js";
+
+export const EXTRAS = ["links", "assignments", "forums"] as const;
+export type Extra = (typeof EXTRAS)[number];
+
+export interface DownloadOptions {
+  courseId: number;
+  destination: string;
+  extras: Extra[];
+  /** Overwrite every local file whose content changed on Moodle. */
+  overwriteAll: boolean;
+  /** Overwrite only these changed files (paths relative to the course folder, as reported). */
+  overwritePaths: string[];
+  onProgress?: (done: number, total: number, message: string) => void;
+}
+
+type Cm = CourseState["cm"][number];
+type Section = CourseState["section"][number];
+
+const CONCURRENCY = 4;
+const MAX_FORUM_PAGES = 50;
+
+const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+turndown.remove(["script", "style"]);
+const toMarkdown = (html: string | undefined) => (html ? turndown.turndown(html).trim() : "");
+const decode = (text: string) => parse(text).text.trim();
+const mdLink = (text: string, target: string) => `[${text.replace(/[[\]]/g, "\\$&")}](<${target}>)`;
+
+/** Decoded last path segment of a pluginfile.php URL, i.e. the file name. */
+const fileNameOf = (url: URL) => decodeURIComponent(url.pathname.split("/").pop() || "file");
+
+class Downloader {
+  private readonly summaries = new Map<string, string>();
+  private readonly cmElements = new Map<string, HTMLElement>();
+  readonly skipped = new Map<string, number>();
+  readonly errors: string[] = [];
+
+  constructor(
+    private readonly store: CourseStore,
+    private readonly extras: Set<Extra>,
+  ) {}
+
+  /** Indexes section summaries and activity elements (labels, descriptions) from a course page. */
+  indexCoursePage(html: string) {
+    const root = parse(html);
+    for (const section of root.querySelectorAll("[data-for='section']")) {
+      const id = section.getAttribute("data-id");
+      if (!id || this.summaries.has(id)) continue;
+      const summary = section.querySelector(".summarytext");
+      const own = summary && summary.closest("[data-for='section']") === section;
+      this.summaries.set(id, own ? toMarkdown(summary.innerHTML) : "");
+    }
+    for (const cm of root.querySelectorAll("[data-for='cmitem']")) {
+      const id = cm.getAttribute("data-id");
+      if (id && !this.cmElements.has(id)) this.cmElements.set(id, cm);
+    }
+  }
+
+  hasSection(id: string) {
+    return this.summaries.has(id);
+  }
+
+  summary(id: string) {
+    return this.summaries.get(id) ?? "";
+  }
+
+  /** Text shown for the activity on the course page: a label's content or an activity's description. */
+  private description(cm: Cm) {
+    return toMarkdown(this.cmElements.get(cm.id)?.querySelector(".activity-altcontent")?.innerHTML);
+  }
+
+  /** Downloads one activity into `dir` and returns its markdown block for the section index. */
+  async activity(cm: Cm, dir: string): Promise<string> {
+    const name = decode(cm.name);
+    const description = this.description(cm);
+    const block = (title: string, ...body: string[]) => [`### ${title}`, ...body].filter(Boolean).join("\n\n");
+    const notDownloaded = (why: string) => {
+      this.skipped.set(why, (this.skipped.get(why) ?? 0) + 1);
+      return block(name, `*${why}, not downloaded:* <${cm.url ?? ""}>`, description);
+    };
+
+    if (!cm.uservisible) return notDownloaded("Restricted");
+    try {
+      switch (cm.module) {
+        case "label":
+          return description;
+        case "resource":
+          return block(mdLink(name, posix.relative(dir, await this.resource(cm, dir))), description);
+        case "folder":
+          return block(mdLink(name, posix.relative(dir, await this.folder(cm, dir, name)) + "/"), description);
+        case "page":
+          return block(mdLink(name, posix.relative(dir, await this.page(cm, dir, name))), description);
+        case "url":
+          if (!this.extras.has("links")) return notDownloaded("Link");
+          return block(mdLink(name, await this.url(cm)), description);
+        case "assign":
+          if (!this.extras.has("assignments")) return notDownloaded("Assignment");
+          return block(mdLink(name, posix.relative(dir, await this.assignment(cm, dir, name)) + "/"), description);
+        case "forum":
+          if (!this.extras.has("forums")) return notDownloaded("Forum");
+          return block(mdLink(name, posix.relative(dir, await this.forum(cm, dir, name)) + "/"), description);
+        default:
+          return notDownloaded(`Unsupported activity type "${cm.module}"`);
+      }
+    } catch (e) {
+      if (e instanceof NotAuthenticatedError) throw e;
+      const message = e instanceof Error ? e.message : String(e);
+      this.errors.push(`${name} (${cm.module}): ${message}`);
+      return block(name, `*Download failed: ${message}* <${cm.url ?? ""}>`, description);
+    }
+  }
+
+  /** Downloads a pluginfile.php file (or a URL redirecting to one) with a conditional request. */
+  private async file(key: string, dir: string, url: string): Promise<string> {
+    const known = await this.store.knownSha1(key);
+    const res = await moodleFetch(url, { headers: known ? { "If-None-Match": `"${known}"` } : {} });
+    if (res.status === 304) return this.store.unchanged(key);
+    const landed = new URL(res.url);
+    if (!landed.pathname.includes("/pluginfile.php/")) {
+      await res.body?.cancel();
+      throw new Error("did not resolve to a file");
+    }
+    return this.store.put(key, dir, fileNameOf(landed), res);
+  }
+
+  private resource(cm: Cm, dir: string) {
+    return this.file(`resource:${cm.id}`, dir, `/mod/resource/view.php?id=${cm.id}&redirect=1`);
+  }
+
+  private async folder(cm: Cm, dir: string, name: string): Promise<string> {
+    const folderDir = this.store.dir(`folder:${cm.id}`, dir, name);
+    const root = parse(await moodlePage(`/mod/folder/view.php?id=${cm.id}`));
+    const urls = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_folder/content/']"));
+    for (const url of urls) {
+      const segments = url.pathname.split("/mod_folder/content/")[1].split("/").slice(1).map(decodeURIComponent);
+      const subdir = posix.join(folderDir, ...segments.slice(0, -1).map((s) => sanitize(s)));
+      await this.file(`folder:${cm.id}/${segments.join("/")}`, subdir, url.href);
+    }
+    return folderDir;
+  }
+
+  private async page(cm: Cm, dir: string, name: string): Promise<string> {
+    const root = parse(await moodlePage(`/mod/page/view.php?id=${cm.id}`));
+    const content = toMarkdown(root.querySelector("#region-main .generalbox")?.innerHTML);
+    const md = `# ${name}\n\n${content}\n\nSource: <${cm.url}>\n`;
+    return this.store.put(`page:${cm.id}`, dir, `${name}.md`, Buffer.from(md));
+  }
+
+  private async url(cm: Cm): Promise<string> {
+    const res = await moodleFetch(`/mod/url/view.php?id=${cm.id}&redirect=1`, { redirect: "manual" });
+    const location = res.headers.get("location");
+    if (location) {
+      await res.body?.cancel();
+      return location;
+    }
+    const link = parse(await res.text()).querySelector(".urlworkaround a")?.getAttribute("href");
+    if (!link) throw new Error("could not resolve the link target");
+    return link;
+  }
+
+  private async assignment(cm: Cm, dir: string, name: string): Promise<string> {
+    const assignDir = this.store.dir(`assign:${cm.id}`, dir, name);
+    const root = parse(await moodlePage(`/mod/assign/view.php?id=${cm.id}`));
+    const dates = root
+      .querySelectorAll("[data-region='activity-dates'] > div")
+      .map((d) => `- ${d.text.replace(/\s+/g, " ").trim()}`)
+      .join("\n");
+    const intro = toMarkdown(root.querySelector("#region-main .activity-description")?.innerHTML);
+    const md = [`# ${name}`, dates, intro, `Source: <${cm.url}>`].filter(Boolean).join("\n\n") + "\n";
+    await this.store.put(`assign:${cm.id}`, assignDir, "description.md", Buffer.from(md));
+
+    for (const url of uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_assign/introattachment/']"))) {
+      await this.file(`assign:${cm.id}/${fileNameOf(url)}`, assignDir, url.href);
+    }
+    return assignDir;
+  }
+
+  private async forum(cm: Cm, dir: string, name: string): Promise<string> {
+    const forumDir = this.store.dir(`forum:${cm.id}`, dir, name);
+    const discussions = new Set<string>();
+    for (let page = 0; page < MAX_FORUM_PAGES; page++) {
+      const root = parse(await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=${page}`));
+      const before = discussions.size;
+      for (const a of root.querySelectorAll("a[href*='discuss.php?d=']")) {
+        const url = new URL(a.getAttribute("href")!, cm.url);
+        if (!url.searchParams.has("parent")) discussions.add(url.searchParams.get("d")!);
+      }
+      if (discussions.size === before) break;
+    }
+    for (const id of discussions) await this.discussion(id, forumDir);
+    return forumDir;
+  }
+
+  private async discussion(id: string, forumDir: string) {
+    const root = parse(await moodlePage(`/mod/forum/discuss.php?d=${id}`));
+    const posts = root.querySelectorAll("[data-region='post']");
+    if (!posts.length) return;
+
+    const subjectOf = (p: HTMLElement) => decode(p.querySelector("[data-region-content='forum-post-core-subject']")?.innerHTML ?? "");
+    const timeOf = (p: HTMLElement) => p.querySelector("header time")?.getAttribute("datetime") ?? "";
+    const subject = subjectOf(posts[0]) || `Discussion ${id}`;
+    const date = timeOf(posts[0]).slice(0, 10);
+
+    const sections: string[] = [`# ${subject}`];
+    for (const post of posts) {
+      const author = post.querySelector("header .mb-3 a")?.text.trim() ?? "";
+      const attachments: string[] = [];
+      for (const a of post.querySelectorAll("a[href*='/mod_forum/attachment/']")) {
+        if (a.closest("[data-region='post']") !== post) continue;
+        const url = new URL(a.getAttribute("href")!);
+        const path = await this.file(`forumpost:${post.getAttribute("data-post-id")}/${fileNameOf(url)}`, posix.join(forumDir, "attachments"), url.href);
+        attachments.push(`- ${mdLink(fileNameOf(url), posix.relative(forumDir, path))}`);
+      }
+      sections.push(
+        [`## ${subjectOf(post)}`, `*${[author, timeOf(post)].filter(Boolean).join(", ")}*`, toMarkdown(post.querySelector(".post-content-container")?.innerHTML), attachments.join("\n")]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
+    }
+    sections.push(`Source: <https://www.moodle.tum.de/mod/forum/discuss.php?d=${id}>`);
+    await this.store.put(`forum:d${id}`, forumDir, `${date} ${subject}.md`.trim(), Buffer.from(sections.join("\n\n") + "\n"));
+  }
+}
+
+function uniqueLinks(anchors: HTMLElement[]): URL[] {
+  const seen = new Map<string, URL>();
+  for (const a of anchors) {
+    const url = new URL(a.getAttribute("href")!);
+    url.search = "";
+    seen.set(url.href, url);
+  }
+  return [...seen.values()];
+}
+
+async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  let failed = false;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (!failed && next < items.length) {
+        try {
+          await fn(items[next++]);
+        } catch (e) {
+          failed = true;
+          throw e;
+        }
+      }
+    }),
+  );
+}
+
+export interface DownloadResult {
+  folder: string;
+  store: CourseStore;
+  skipped: Map<string, number>;
+  errors: string[];
+}
+
+export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult> {
+  const course = await getCourse(o.courseId);
+  const state = await getCourseState(o.courseId);
+  const courseName = decode(course.fullname);
+
+  const overwrite = new Set(o.overwritePaths.map((p) => p.replaceAll("\\", "/").replace(/^\/+/, "")));
+  const store = await CourseStore.open(o.destination, o.courseId, courseName, (path) => o.overwriteAll || overwrite.has(path));
+  const downloader = new Downloader(store, new Set(o.extras));
+
+  try {
+    downloader.indexCoursePage(await moodlePage(`/course/view.php?id=${o.courseId}`));
+    for (const section of state.section) {
+      // Courses that show one section per page only render the current one on the main page.
+      if (!downloader.hasSection(section.id)) downloader.indexCoursePage(await moodlePage(section.sectionurl));
+    }
+
+    const byId = new Map(state.section.map((s) => [s.id, s]));
+    const cms = new Map(state.cm.map((c) => [c.id, c]));
+    const ordered = state.course.sectionlist.map((id) => byId.get(id)).filter((s): s is Section => !!s);
+    const titleOf = (s: Section) => decode(s.rawtitle ?? s.title) || `Section ${s.number}`;
+    const dirs = new Map<string, string>();
+    const dirOf = (s: Section): string => {
+      let dir = dirs.get(s.id);
+      if (dir) return dir;
+      const parent = s.parentsectionid ? byId.get(s.parentsectionid) : undefined;
+      dir = parent
+        ? store.dir(`section:${s.id}`, dirOf(parent), titleOf(s))
+        : store.dir(`section:${s.id}`, "", `${String(s.number).padStart(2, "0")} - ${titleOf(s)}`);
+      dirs.set(s.id, dir);
+      return dir;
+    };
+
+    const jobs = ordered.flatMap((s) =>
+      s.cmlist.map((id) => cms.get(id)).filter((c): c is Cm => !!c && c.module !== "subsection").map((cm) => ({ s, cm })),
+    );
+    const blocks = new Map<string, string>();
+    let done = 0;
+    await runPool(jobs, CONCURRENCY, async ({ s, cm }) => {
+      blocks.set(cm.id, await downloader.activity(cm, dirOf(s)));
+      o.onProgress?.(++done, jobs.length, decode(cm.name));
+    });
+
+    const sectionLinks: string[] = [];
+    for (const s of ordered) {
+      const summary = downloader.summary(s.id);
+      const body = s.cmlist.map((id) => blocks.get(id)).filter(Boolean);
+      if (!summary && !body.length) continue;
+      const md = [`# ${titleOf(s)}`, summary, ...body, `Source: <${s.sectionurl}>`].filter(Boolean).join("\n\n") + "\n";
+      // Regenerated every sync: it also reflects the chosen extras, so a diff isn't necessarily a Moodle change.
+      const path = posix.join(dirOf(s), "_section.md");
+      await store.writeIndex(path, md);
+      if (!s.parentsectionid) sectionLinks.push(`- ${mdLink(titleOf(s), path)}`);
+    }
+
+    const skipped = [...downloader.skipped].map(([what, n]) => `- ${what}: ${n}`);
+    const readme = [
+      `# ${courseName}`,
+      `Moodle: <${course.viewurl}>  \nLast synced: ${new Date().toISOString()}`,
+      toMarkdown(course.summary),
+      `## Sections\n\n${sectionLinks.join("\n")}`,
+      skipped.length ? `## Not downloaded\n\n${skipped.join("\n")}` : "",
+    ];
+    await store.writeIndex("README.md", readme.filter(Boolean).join("\n\n") + "\n");
+  } finally {
+    await store.save();
+  }
+
+  return { folder: store.root, store, skipped: downloader.skipped, errors: downloader.errors };
+}
+
+export function formatReport(r: DownloadResult): string {
+  const { results } = r.store;
+  const list = (items: string[], max = 30) =>
+    items.slice(0, max).map((i) => `  - ${i}`).join("\n") + (items.length > max ? `\n  - … and ${items.length - max} more` : "");
+  const lines = [`Course folder: ${r.folder}`, ""];
+  if (results.added.length) lines.push(`Added (${results.added.length}):`, list(results.added));
+  if (results.overwritten.length) lines.push(`Overwritten with the newer Moodle version (${results.overwritten.length}):`, list(results.overwritten));
+  lines.push(`Unchanged: ${results.unchanged.length}`);
+  if (results.duplicate.length) lines.push(`Not stored again, identical content already downloaded (${results.duplicate.length}):`, list(results.duplicate));
+  if (r.skipped.size) lines.push("Not downloaded:", list([...r.skipped].map(([what, n]) => `${what}: ${n}`)));
+  if (r.errors.length) lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
+  if (results.changed.length) {
+    lines.push(
+      "",
+      `CHANGED ON MOODLE, local copy kept for now (${results.changed.length}, paths relative to the course folder):`,
+      list(results.changed, Infinity),
+      "Tell the user these files will be overwritten with the newer Moodle version. Unless they object, call downloadCourse again " +
+        "with the same arguments plus overwriteAll=true (or overwritePaths with just the files they agree to). " +
+        "If they want something else, such as keeping a backup, do that first.",
+    );
+  }
+  return lines.join("\n");
+}
