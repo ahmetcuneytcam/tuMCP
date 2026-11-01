@@ -11,7 +11,14 @@ Read pages with whatever web or shell tools you have (a web-fetch tool, or `curl
 
 ## 0. Understand the request
 
-You need the field or keywords, the thesis type (Bachelor's, Master's, Guided Research or IDP; any if unsaid) and, if relevant, the user's study program or school. Ask only if the topic is too vague to search. Expand the keywords with synonyms and German terms (e.g. "LLM agents" → "large language model", "agentic", "Sprachmodell").
+You need the field or keywords and the thesis type (Bachelor's, Master's, Guided Research or IDP; any if unsaid).
+
+**Before searching, ask once** whether the user wants to limit the search to a TUM school and/or specific chairs, e.g. "Any preferred school (CIT, ED, LS, MGT, MH, NAT, SOT) or chair? Optional; I'll search all relevant ones otherwise." Put this in the same message as any other clarifying question, such as a vague topic or a missing thesis type. Skip the question if the user already named a school or chair, or said to search everywhere. If you can't ask (non-interactive run), or the user skips it, search all relevant schools.
+
+How a preference changes the search:
+- **School given:** search only that school's chairs in step 2.
+- **Chair(s) given:** search those chairs (thesis.aet and their own website) and skip the school-wide chair selection. Mention other matching chairs you noticed, without searching them.
+- **No preference:** select schools and chairs as described in step 2. Expand the keywords with synonyms and German terms (e.g. "LLM agents" → "large language model", "agentic", "Sprachmodell").
 
 ## 1. thesis.aet.cit.tum.de (central thesis platform, public API, no login)
 
@@ -27,11 +34,12 @@ curl -s "https://thesis.aet.cit.tum.de/api/v2/topics?page=0&limit=100&states=OPE
 - With an empty `search=` you get every open topic (about 100–150), which is useful for broad queries.
 - For details on a promising hit, fetch `https://thesis.aet.cit.tum.de/api/v2/topics/<topicId>`. It adds `problemStatement`, `requirements`, `goals` and `intendedStart`, as HTML.
 - Link to each topic as `https://thesis.aet.cit.tum.de/topics/<topicId>`.
+- If the user picked specific chairs and they are on thesis.aet, pass their ids as a comma-separated `researchGroupIds=`. If a school was picked, keep only results from that school's chairs.
 - Get the list of chairs on the platform from `https://thesis.aet.cit.tum.de/api/v2/research-groups/light?search=`. For these chairs, thesis.aet is the primary source. Still check their own website if the platform has no matching topics from them, because some chairs post in both places.
 
 ## 2. Chair websites (all TUM schools)
 
-1. **Pick the school(s).** Base this on the topic and the user's program. Cross-disciplinary topics belong to several schools (e.g. "medical robotics" → CIT, MH and ED; "sustainable mobility" → ED, MGT and SOT). The schools and their overview pages are in [references/schools.md](references/schools.md).
+1. **Pick the school(s).** Use the user's choice from step 0, if any; otherwise base this on the topic and the user's program. Cross-disciplinary topics belong to several schools (e.g. "medical robotics" → CIT, MH and ED; "sustainable mobility" → ED, MGT and SOT). The schools and their overview pages are in [references/schools.md](references/schools.md).
 2. **Pick the chairs.** Fetch each chosen school's overview page and select **every** chair or professorship whose name or research area plausibly matches. There is no upper limit, but don't add clearly unrelated chairs. If an overview only lists departments, open the relevant department pages. If a school's overview is missing or unclear, use the TUM-wide directory https://www.professoren.tum.de/en/professors/tum-schools: each professor's profile links to their chair website.
 3. **Check school-wide thesis boards.** If [references/schools.md](references/schools.md) lists one for the school (e.g. TUM School of Management), check it.
 4. **Find each chair's theses page.** Look for links or menu items named "Theses", "Open Theses", "Student Theses", "Thesis Topics", "Abschlussarbeiten", "Offene Arbeiten", "Teaching", "Lehre", "Students", "Jobs" or "Join us". Common paths include `/teaching/theses`, `/lehre/abschlussarbeiten` and `/en/<chair>/teaching/theses/`. Try both the English and German pages. If a chair links to thesis.aet instead, use step 1 for it.
