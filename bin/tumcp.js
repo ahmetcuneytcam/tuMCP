@@ -2,13 +2,17 @@
 // Portable launcher for any MCP client: installs runtime deps on first run, then starts the server.
 // All output except the MCP protocol must go to stderr, since stdout carries JSON-RPC.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-if (!existsSync(join(root, "node_modules"))) {
+// Also reinstall when an update added dependencies that an existing node_modules lacks.
+const { dependencies = {} } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const missing = Object.keys(dependencies).some((d) => !existsSync(join(root, "node_modules", d, "package.json")));
+
+if (missing) {
   console.error("tumcp: installing dependencies…");
   const res = spawnSync("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund"], {
     cwd: root,
