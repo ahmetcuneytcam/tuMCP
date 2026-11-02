@@ -2,7 +2,7 @@ import { parse, type HTMLElement } from "node-html-parser";
 import TurndownService from "turndown";
 import { access } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { NotAuthenticatedError } from "./auth.js";
+import { MOODLE_URL, NotAuthenticatedError } from "./auth.js";
 import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
 import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
@@ -198,7 +198,7 @@ class Downloader {
       const before = discussions.size;
       // Only the forum's own list: side blocks such as "Latest announcements" link to other forums' discussions.
       for (const a of root.querySelectorAll("#region-main a[href*='discuss.php?d=']")) {
-        const url = new URL(a.getAttribute("href")!, cm.url);
+        const url = new URL(a.getAttribute("href")!, cm.url ?? MOODLE_URL);
         if (!url.searchParams.has("parent")) discussions.add(url.searchParams.get("d")!);
       }
       if (discussions.size === before) break;
@@ -223,7 +223,7 @@ class Downloader {
       const attachments: string[] = [];
       for (const a of post.querySelectorAll("a[href*='/mod_forum/attachment/']")) {
         if (a.closest("[data-region='post']") !== post) continue;
-        const url = new URL(a.getAttribute("href")!);
+        const url = new URL(a.getAttribute("href")!, MOODLE_URL);
         const path = await this.file(`forumpost:${post.getAttribute("data-post-id")}/${fileNameOf(url)}`, posix.join(forumDir, "attachments"), url.href);
         attachments.push(`- ${mdLink(fileNameOf(url), posix.relative(forumDir, path))}`);
       }
@@ -241,7 +241,7 @@ class Downloader {
 function uniqueLinks(anchors: HTMLElement[]): URL[] {
   const seen = new Map<string, URL>();
   for (const a of anchors) {
-    const url = new URL(a.getAttribute("href")!);
+    const url = new URL(a.getAttribute("href")!, MOODLE_URL);
     url.search = "";
     seen.set(url.href, url);
   }
