@@ -5,7 +5,7 @@
     {
       "name": "tumcp",
       "source": "./",
-      "description": "Tools for interacting with TUM services (TUM Moodle, TUMonline) via an MCP server"
+      "description": "Tools for interacting with TUM services (TUM Moodle, TUMonline, TUM-Live) via an MCP server"
     }
   ]
 }

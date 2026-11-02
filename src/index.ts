@@ -6,6 +6,7 @@ import { isAbsolute } from "node:path";
 import { login } from "./auth.js";
 import { addDays, berlinToday, campusLogin, getCalendar, isRealDate } from "./campus.js";
 import { downloadCourses, EXTRAS } from "./download.js";
+import { downloadLectures, liveLogin, listLectures, VIEWS } from "./live.js";
 import { listCourses } from "./moodle.js";
 
 const server = new McpServer({ name: "tumcp", version: "0.3.0" });
@@ -152,6 +153,104 @@ server.registerTool(
     try {
       const events = await getCalendar(start, end);
       return text(JSON.stringify({ from: start, to: end, timeZone: "Europe/Berlin", events }, null, 2));
+    } catch (e) {
+      return errorText(e);
+    }
+  },
+);
+
+server.registerTool(
+  "liveLogin",
+  {
+    description:
+      "Log in to TUM-Live (live.rbg.tum.de, lecture recordings) via TUM Shibboleth. Opens a Chrome window where the user " +
+      "enters their TUM credentials if needed; the session is saved for later calls. Use when a TUM-Live tool says it isn't logged in.",
+  },
+  async () => {
+    try {
+      await liveLogin();
+      return text("Logged in to TUM-Live.");
+    } catch (e) {
+      return errorText(e);
+    }
+  },
+);
+
+server.registerTool(
+  "listLectures",
+  {
+    description:
+      "List the user's TUM-Live (live.rbg.tum.de) courses of a semester with their lecture recordings: `streamId`, title, " +
+      "start (Munich local time), duration, the officially downloadable `views` (Combined, Camera, Presentation) and the " +
+      "`streamViews` available with downloadLecture's `fromStream`. `downloadsEnabled: false` means the lecturer turned " +
+      "off downloads for that course. Requires liveLogin.",
+    inputSchema: {
+      semester: z
+        .string()
+        .optional()
+        .describe("e.g. \"WiSe 2025/2026\" or \"SoSe 2026\" (short forms like \"W25/26\" work too). Defaults to the current semester"),
+      course: z.string().optional().describe("Only this course, by its TUM-Live slug from an earlier listLectures call"),
+    },
+  },
+  async ({ semester, course }) => {
+    try {
+      return text(JSON.stringify(await listLectures(semester, course), null, 2));
+    } catch (e) {
+      return errorText(e);
+    }
+  },
+);
+
+server.registerTool(
+  "downloadLecture",
+  {
+    description:
+      "Download lecture recordings of one TUM-Live course as MP4 files into <destination>/<semester>/<course>/. " +
+      "Before calling, ask the user which lectures they want (`all`, or `streamIds` from listLectures), which view " +
+      "(Combined, Camera or Presentation) and where to save them; never guess a destination. Each lecture takes a " +
+      "minute or more. Files already there are skipped. For courses with `downloadsEnabled: false`, lectures can only " +
+      "be saved from the stream with `fromStream: true` (needs ffmpeg): pass it only after the user agreed, as the " +
+      "lecturer turned downloads off and the copies are for the user's own viewing only.",
+    inputSchema: {
+      course: z.string().describe("TUM-Live course slug, from listLectures"),
+      semester: z.string().optional().describe("The course's semester as listLectures showed it. Defaults to the current semester"),
+      streamIds: z
+        .array(z.number().int())
+        .min(1)
+        .optional()
+        .describe("streamIds of the lectures to download, from listLectures. Leave out with `all`"),
+      all: z.boolean().optional().describe("Download every recording of the course instead of `streamIds`"),
+      view: z.enum(VIEWS).default("Combined").describe("Which version to download; falls back to Combined when missing"),
+      destination: z.string().describe("Absolute path of the folder the user chose"),
+      fromStream: z
+        .boolean()
+        .default(false)
+        .describe("Save lectures without an official download from the stream (needs ffmpeg). Only after the user agreed"),
+    },
+  },
+  async ({ course, semester, streamIds, all, view, destination, fromStream }, extra) => {
+    if (!all === !streamIds) return text("Pass either `streamIds` or `all: true`.", true);
+    if (!isAbsolute(destination)) {
+      return text("`destination` must be an absolute path. Ask the user where to save the lectures.", true);
+    }
+    const progressToken = extra._meta?.progressToken;
+    try {
+      const report = await downloadLectures({
+        course,
+        semester,
+        streamIds,
+        all,
+        view,
+        destination,
+        fromStream,
+        onProgress: (progress, total, message) => {
+          if (progressToken === undefined) return;
+          void extra
+            .sendNotification({ method: "notifications/progress", params: { progressToken, progress, total, message } })
+            .catch(() => {});
+        },
+      });
+      return text(report);
     } catch (e) {
       return errorText(e);
     }
