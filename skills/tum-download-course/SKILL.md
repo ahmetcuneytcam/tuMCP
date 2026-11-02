@@ -1,40 +1,40 @@
 ---
 name: tum-download-course
-description: Download or update all content of a TUM Moodle course (files, folders, pages, section texts, optionally links, assignments and forums) into a local folder with the tuMCP `downloadCourse` tool. Use when the user wants to download, save, back up, mirror or sync a Moodle course, or update a course they downloaded before.
+description: Download or update TUM Moodle courses (files, folders, pages, section texts, announcements, optionally links, assignments and other forums) into local folders sorted by semester with the tuMCP `downloadCourse` tool. Use when the user wants to download, save, back up, mirror or sync one or more Moodle courses or a whole semester, or update courses they downloaded before.
 ---
 
-# Download a TUM Moodle course
+# Download TUM Moodle courses
 
-## 1. Find the course
+## 1. Find the courses
 
-Call `listCourses` and pick the course the user means. If several match (e.g. the same lecture in different semesters), ask which one. If a tool says the session expired, call `tumLogin` and retry.
+Call `listCourses`. Each course has its `semester` (as Moodle shows it, e.g. "SoSe 2026", "WiSe 2025/2026") and `downloadedTo` (its folder if it was downloaded before, else null).
 
-## 2. Ask, in one message
+- **One course:** pick the one the user means. If the same lecture exists in several semesters, ask which one (or both).
+- **A whole semester:** call `listCourses` with `semester`, e.g. "SoSe 2026".
+- **"Update my courses" / "update everything":** take the courses whose `downloadedTo` is set.
 
-Ask everything you still need at once, using your question/choice UI if you have one:
+If a tool says the session expired, call `tumLogin` and retry.
 
-- **Where to save it.** Never guess a location. The course gets its own subfolder inside the chosen folder. For an update, suggest the folder used last time if you know it.
+## 2. Ask only what's still open, in one message
+
+Courses downloaded before need no questions: they go back to their folder with the extras chosen last time. For courses **not downloaded before**, ask everything at once, using your question/choice UI if you have one:
+
+- **Where to save them.** Never guess a location. Each course gets its own folder inside a semester folder there, e.g. `<folder>/SoSe 2026/<course>/`. If other courses were downloaded before, suggest the folder they're in.
 - **Which extras to include** (multiple choice, none by default):
   - **Links**: external URL activities, listed in the section notes
   - **Assignments**: descriptions and instructor-provided attachments (not submissions)
-  - **Forums**: all discussions, including announcements, as markdown
+  - **Forums**: all other forums' discussions as markdown
 
-Files, folders, pages, section texts and labels are always included. Skip a question if the user already answered it.
+Files, folders, pages, section texts, labels and the announcements forum are always included. Skip a question if the user already answered it. Only pass `extras` for courses downloaded before if the user wants to change them.
 
 ## 3. Download
 
-Call `downloadCourse` with `courseId`, the absolute `destination` path and `extras`. Large courses can take a few minutes.
+Call `downloadCourse` with `courseIds`, and with `destination` (absolute path) and `extras` if you asked for them. Several courses can go in one call. Large courses can take a few minutes each.
 
-Re-running is safe: it only adds new content, never stores a file twice and never deletes local files.
+Re-running is safe: it only adds new content, never stores a file twice and never deletes local files. Files that changed on Moodle are updated automatically and the old version is kept next to them as `<name> (old <date>).<ext>`.
 
-## 4. Handle changed files
+If the result lists courses under **Not downloaded yet**, ask the user where to save those and call again with `destination`.
 
-If the result lists files under **CHANGED ON MOODLE**, Moodle has a newer version of files the user already has. Tell the user which files will be overwritten with the newer version and that you'll go ahead unless they object. Then:
+## 4. Report
 
-- No objection: call `downloadCourse` again with the same arguments plus `overwriteAll: true`.
-- They want only some overwritten: pass those paths in `overwritePaths`.
-- They want something else (e.g. keep the old version as a backup): do that yourself first (e.g. rename the local file), then overwrite as agreed.
-
-## 5. Report
-
-Summarize briefly: the course folder path, how many files were added, unchanged or overwritten, what was not downloaded (unsupported activity types such as quizzes), and any errors. The course folder's `README.md` links to every section's `_section.md`.
+Summarize briefly per course: the folder, how many files were added, updated (old versions kept) or unchanged, what was not downloaded (e.g. quizzes, or forums without the extra), files not regenerated because the user edited them, and any errors. Each course folder's `README.md` links to every section's `_section.md`.
