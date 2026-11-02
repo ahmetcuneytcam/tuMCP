@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { extname, join, posix } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { exists } from "./util.js";
 export const MANIFEST_FILE = ".tumcp-manifest.json";
 /** Files over this size (100 MB) are left out of the course's git history. */
 export const TRACK_LIMIT = 100 * 1024 * 1024;
@@ -26,9 +27,6 @@ async function sha1File(path) {
     for await (const chunk of createReadStream(path))
         hash.update(chunk);
     return hash.digest("hex");
-}
-async function exists(path) {
-    return stat(path).then(() => true, () => false);
 }
 function etagSha1(res) {
     const match = res.headers.get("etag")?.match(/^(?:W\/)?"?([0-9a-f]{40})"?$/i);

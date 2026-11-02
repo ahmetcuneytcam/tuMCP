@@ -8,6 +8,7 @@ import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
 import { commitSync, ensureGit } from "./git.js";
 import { CourseStore, sanitize } from "./store.js";
+import { withLock } from "./util.js";
 export const EXTRAS = ["links", "assignments", "forums"];
 const CONCURRENCY = 4;
 const MAX_FORUM_PAGES = 50;
@@ -439,23 +440,6 @@ export function formatReport(r) {
     lines.push(r.committed ? "History: this sync is saved as a new git commit." : "History: nothing changed, no new git commit.");
     return lines.join("\n");
 }
-const courseLocks = new Map();
-/** Runs `fn` once no other download of the same course is running in this process. */
-async function withCourseLock(courseId, fn) {
-    const previous = courseLocks.get(courseId) ?? Promise.resolve();
-    let release;
-    const mine = new Promise((resolve) => (release = resolve));
-    courseLocks.set(courseId, mine);
-    await previous;
-    try {
-        return await fn();
-    }
-    finally {
-        release();
-        if (courseLocks.get(courseId) === mine)
-            courseLocks.delete(courseId);
-    }
-}
 const folderExists = (path) => access(join(path, ".tumcp-manifest.json")).then(() => true, () => false);
 /**
  * Downloads or updates several courses one after another and returns one report. Each course is remembered in
@@ -473,7 +457,7 @@ export async function downloadCourses(o) {
     for (const [i, courseId] of o.courseIds.entries()) {
         try {
             // Another call downloading the same course at the same time finishes first; its record is then read here.
-            const report = await withCourseLock(courseId, async () => {
+            const report = await withLock(`moodle:${courseId}`, async () => {
                 const registry = await loadRegistry();
                 const known = registry.get(courseId);
                 const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
