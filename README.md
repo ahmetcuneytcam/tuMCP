@@ -1,6 +1,6 @@
 # tuMCP
 
-An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle** and the **TUMonline calendar** (MCP tools), and **thesis topic search** (a skill).
+An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle**, the **TUMonline calendar** and **TUM-Live lecture recordings** (MCP tools), and **thesis topic search** (a skill).
 
 ## Tools
 
@@ -11,12 +11,16 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | `downloadCourse` | Downloads or updates one or more courses (`courseIds`) into `<destination>/<semester>/<course name>/`: files, folders, pages, section texts, labels and announcements, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Each course folder is a git repo and every sync is a commit, so files that changed on Moodle are updated in place and their earlier versions stay in the git history. Courses downloaded before are remembered in `~/.tumcp/courses.json`, so updating them needs no `destination` or `extras`. |
 | `campusLogin` | Connects to TUMonline (campus.tum.de). Opens Chrome, where you enter your TUM ID and then activate the new token "tuMCP" (with the *Kalender* permission) under Token-Management. The token is saved to `~/.tumcp/campus.json`. |
 | `getCalendar` | Your personal TUMonline calendar (lectures, exercises, exams, own appointments) for a date range: optional `from` and `to` (`YYYY-MM-DD`), by default today and the next 7 days. Times are Munich local time. Cancelled events have `cancelled: true`. |
+| `liveLogin` | Logs in to TUM-Live (live.rbg.tum.de) via TUM Shibboleth in Chrome. The session is saved to `~/.tumcp/live.json`. |
+| `listLectures` | Your TUM-Live courses of a semester (optional `semester`, by default the current one; optional `course` slug) with their recordings: `streamId`, title, start, duration the officially downloadable `views` (`Combined`, `Camera`, `Presentation`) and the `streamViews` available with `fromStream`. `downloadsEnabled: false` means the lecturer turned off downloads. |
+| `downloadLecture` | Downloads recordings of one course (`course` slug, `semester`), either `all: true` or the given `streamIds`, as MP4 files into `<destination>/<semester>/<course name>/<date> <time> – <title> (<view>).mp4`. Optional `view`, by default `Combined`. Files already there are skipped. With `fromStream: true`, lectures of courses with downloads turned off are saved from the stream the player plays (needs ffmpeg). |
 
 ## Skills
 
 | Skill | Description |
 | --- | --- |
 | `tum-download-course` | Guides the agent through `listCourses` and `downloadCourse`: picks the courses (one, a whole semester, or everything downloaded before), asks whether to skip an empty separate exercise course whose exercises are in the lecture course, and, only for new courses, asks where to save them and which extras to include. |
+| `tum-download-lecture` | Guides the agent through `listLectures` and `downloadLecture`: asks which lectures, which version (combined, slides or camera) and where to save them, and explains that each lecture takes about a minute. |
 | `tum-thesis-search` | Finds open thesis topics (Bachelor's, Master's, Guided Research, IDP) across all seven TUM schools. It searches the public API of [thesis.aet.cit.tum.de](https://thesis.aet.cit.tum.de) first, then the websites of every relevant chair, found via each school's chairs overview ([`references/schools.md`](skills/tum-thesis-search/references/schools.md)) or [professoren.tum.de](https://www.professoren.tum.de/en/professors/tum-schools). It needs no login, and the agent reads pages with its own web or shell tools. |
 
 TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is only reachable from the Munich university network or eduVPN, so it isn't searched yet.
@@ -26,6 +30,7 @@ TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is
 - Node.js ≥ 20
 - Google Chrome
 - git (`downloadCourse` keeps each course's history in a git repo)
+- ffmpeg, only for `downloadLecture` with `fromStream` (`brew install ffmpeg`)
 
 ## Install
 
@@ -105,6 +110,14 @@ TUMonline has a separate web-service API (`campus.tum.de/tumonline/wbservicesbas
 Your TUM ID and the token never reach the AI model. They are not tool arguments, they are not in any tool result or error, and the TUM ID isn't stored. If you delete the token in TUMonline, `getCalendar` asks the agent to call `campusLogin` again. A saved token that isn't activated yet is reused, so you don't collect extra tokens (TUMonline allows 10 per user).
 
 `getCalendar` calls `wbservicesbasic.kalender` and returns only the events in the requested range.
+
+### TUM-Live
+
+TUM-Live (live.rbg.tum.de) runs [gocast](https://github.com/TUM-Dev/gocast). `liveLogin` opens its TUM login (`/saml/out`) in the same Chrome profile, so you are usually signed in right away, and saves the `jwt` session cookie (valid for 7 days). `listLectures` reads `/api/v2/courses/enrolled` and `/api/v2/courses/{slug}`, the API the website uses.
+
+Each recording comes with signed download links, one per version (combined, camera, presentation). TUM-Live only adds these links when the lecturer has enabled downloads for the course. tuMCP doesn't work around this. TUM-Live's server converts each recording to an MP4 before sending it, so no ffmpeg is needed locally. When too many downloads are running, the server asks the client to wait, and `downloadLecture` retries. When the lecturer turned downloads off, the API still gives the signed HLS playlist the player uses. With `fromStream: true`, `downloadLecture` fetches its MPEG-TS segments (about 20 seconds each, three at a time, in order, with retries) and remuxes them into an MP4 with `ffmpeg -c copy`, which doesn't re-encode. ffmpeg only reads the local file, so the signed links never appear in a process list. The lecturer chose not to offer downloads, so these copies are for your own viewing only: don't share or upload them. The agent asks you before using this option.
+
+Files are written as `<name>.part` and renamed when complete, so a file with the final name is always whole and re-running skips it. The cookie and the signed links never reach the AI model.
 
 ## Development
 

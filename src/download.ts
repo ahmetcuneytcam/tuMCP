@@ -8,6 +8,7 @@ import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
 import { commitSync, ensureGit } from "./git.js";
 import { CourseStore, sanitize } from "./store.js";
+import { withLock } from "./util.js";
 
 export const EXTRAS = ["links", "assignments", "forums"] as const;
 export type Extra = (typeof EXTRAS)[number];
@@ -495,23 +496,6 @@ export interface DownloadManyOptions {
   onProgress?: (done: number, total: number, message: string) => void;
 }
 
-const courseLocks = new Map<number, Promise<void>>();
-
-/** Runs `fn` once no other download of the same course is running in this process. */
-async function withCourseLock<T>(courseId: number, fn: () => Promise<T>): Promise<T> {
-  const previous = courseLocks.get(courseId) ?? Promise.resolve();
-  let release!: () => void;
-  const mine = new Promise<void>((resolve) => (release = resolve));
-  courseLocks.set(courseId, mine);
-  await previous;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (courseLocks.get(courseId) === mine) courseLocks.delete(courseId);
-  }
-}
-
 const folderExists = (path: string) => access(join(path, ".tumcp-manifest.json")).then(() => true, () => false);
 
 /**
@@ -530,7 +514,7 @@ export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
   for (const [i, courseId] of o.courseIds.entries()) {
     try {
       // Another call downloading the same course at the same time finishes first; its record is then read here.
-      const report = await withCourseLock(courseId, async () => {
+      const report = await withLock(`moodle:${courseId}`, async () => {
         const registry = await loadRegistry();
         const known = registry.get(courseId);
         const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
