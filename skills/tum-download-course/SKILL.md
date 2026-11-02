@@ -15,6 +15,19 @@ Call `listCourses`. Each course has its `semester` (as Moodle shows it, e.g. "So
 
 If a tool says the session expired, call `tumLogin` and retry.
 
+### Separate exercise courses
+
+Some lectures have a second Moodle course for the exercises next to the lecture course, in the same semester and usually with the same module code, e.g. "Übungen zu Grundlagen: Rechnernetze und Verteilte Systeme (IN0010), Mo, Di" next to "Grundlagen: Rechnernetze und Verteilte Systeme (IN0010)". Other names: "Übung", "Tutorübungen", "Tutorien", "Zentralübung", "Exercises", "Tutorials". Often the exercise course is empty and the exercise sheets and solutions are in the lecture course itself.
+
+When such a pair is among the courses you'd download (also for a whole semester) and was not downloaded before, ask the user in the same message as step 2:
+
+- **Lecture course only** (recommended when they say the exercise course is empty): the exercises are in the lecture course.
+- **Both**: if they aren't sure or the exercise course has its own material.
+
+If the user asks for one of the two by name, still mention the other one and ask. When they download both and the exercise course comes back with nothing added, tell them it's empty and that the exercises are in the lecture course's folder.
+
+Later, when the user asks about a course's exercises (sheets, solutions, Übungsblätter), look in the lecture course's folder if its exercise course is empty or wasn't downloaded.
+
 ## 2. Ask only what's still open, in one message
 
 Courses downloaded before need no questions: they go back to their folder with the extras chosen last time. For courses **not downloaded before**, ask everything at once, using your question/choice UI if you have one:
