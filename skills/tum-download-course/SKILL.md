@@ -31,10 +31,26 @@ Files, folders, pages, section texts, labels and the announcements forum are alw
 
 Call `downloadCourse` with `courseIds`, and with `destination` (absolute path) and `extras` if you asked for them. Several courses can go in one call. Large courses can take a few minutes each.
 
-Re-running is safe: it only adds new content, never stores a file twice and never deletes local files. Files that changed on Moodle are updated automatically and the old version is kept next to them as `<name> (old <date>).<ext>`.
+Re-running is safe: it only adds new content, never stores a file twice and never deletes local files. Files that changed on Moodle are updated in place, and every sync is a commit in the course folder's git repo, so earlier versions stay in the history (see section 5).
+
+If the tool says git is missing, tell the user how to install it (the error says how) and stop.
 
 If the result lists courses under **Not downloaded yet**, ask the user where to save those and call again with `destination`.
 
 ## 4. Report
 
-Summarize briefly per course: the folder, how many files were added, updated (old versions kept) or unchanged, what was not downloaded (e.g. quizzes, or forums without the extra), files not regenerated because the user edited them, and any errors. Each course folder's `README.md` links to every section's `_section.md`.
+Summarize briefly per course: the folder, how many files were added, updated (earlier versions in the history) or unchanged, what was not downloaded (e.g. quizzes, or forums without the extra), files not regenerated because the user edited them, and any errors. Each course folder's `README.md` links to every section's `_section.md`.
+
+## 5. Changes and older versions
+
+Each course folder (`downloadedTo` in `listCourses`) is a git repo with one commit per sync. When the user asks what changed in a course or wants an earlier version of a file, use git on that folder yourself:
+
+- What the last sync changed: `git -C "<folder>" show --stat --format="%s%n%n%b" HEAD`
+- What changed since a date: `git -C "<folder>" log --since="2026-10-01" --name-status --format="%ad %s" --date=short`
+- History of one file: `git -C "<folder>" log --follow --format="%h %ad %s" --date=short -- "<file>"`
+- What changed inside a text file (markdown pages, forum discussions, `_section.md`): `git -C "<folder>" diff <commit>~1 <commit> -- "<file>"`
+- An earlier version: show text with `git -C "<folder>" show <commit>:"<file>"`. For the user to open it, save a copy next to the file: `git -C "<folder>" show <commit>:"<file>" > "<folder>/<dir>/<name> (version <date>).<ext>"`.
+
+Only read from the history. Never run `checkout`, `reset`, `restore`, `stash` or `commit` there: the folder must keep the latest version, and the user's own notes and edits are not in the history.
+
+Files over 100 MB (listed in `.gitignore`) have no history. When one of them changed on Moodle, or a downloaded file the user edited changed there, the previous version is kept next to it as `<name> (old <date>).<ext>`.

@@ -8,7 +8,7 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | --- | --- |
 | `tumLogin` | Opens Google Chrome on the TUM Shibboleth login page. After you sign in, the Moodle session is saved to `~/.tumcp/session.json`. |
 | `listCourses` | Lists your enrolled Moodle courses with their semester (as in Moodle's semester filter) and, if downloaded, `downloadedTo`. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. Optional `semester`, e.g. `SoSe 2026`. |
-| `downloadCourse` | Downloads or updates one or more courses (`courseIds`) into `<destination>/<semester>/<course name>/`: files, folders, pages, section texts, labels and announcements, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Files that changed on Moodle are updated and the old version is kept as `<name> (old <date>)`. Courses downloaded before are remembered in `~/.tumcp/courses.json`, so updating them needs no `destination` or `extras`. |
+| `downloadCourse` | Downloads or updates one or more courses (`courseIds`) into `<destination>/<semester>/<course name>/`: files, folders, pages, section texts, labels and announcements, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Each course folder is a git repo and every sync is a commit, so files that changed on Moodle are updated in place and their earlier versions stay in the git history. Courses downloaded before are remembered in `~/.tumcp/courses.json`, so updating them needs no `destination` or `extras`. |
 
 ## Skills
 
@@ -23,6 +23,7 @@ TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is
 
 - Node.js ≥ 20
 - Google Chrome
+- git (`downloadCourse` keeps each course's history in a git repo)
 
 ## Install
 
@@ -74,19 +75,22 @@ The Chrome profile lives in `~/.tumcp/chrome-profile`, so while your TUM IdP ses
 ```
 <destination>/
   SoSe 2026/
-    <course name>/
+    <course name>/            a git repo, one commit per sync
       README.md               course summary, links to all sections
+      .gitignore              lists files over 100 MB, which are left out of the history
       .tumcp-manifest.json    what was downloaded, used for updates
       00 - General/
         _section.md           section text, labels, activity descriptions and links
         Slides 1.pdf
-        Slides 2 (old 2026-05-03).pdf   previous version, kept when the file changed on Moodle
+        Slides 2.pdf
         <folder name>/...
         <page name>.md
         Announcements/        one markdown file per discussion
 ```
 
 The manifest gives every item a stable key and stores its SHA-1 (which Moodle sends as the file's ETag). Updates use conditional requests, so unchanged files aren't downloaded again, and identical files attached in several places are stored once. `README.md` and `_section.md` are regenerated on every sync, unless you edited them: then they're left alone and the report says so.
+
+Each sync is committed to the course folder's git repo (`Sync 2026-11-02: 3 added, 1 updated`, with the files listed in the message), so `git log` shows what changed and when, and `git show` brings back any earlier version. Only files the tool downloaded or generated in that sync are committed: your own notes in the folder, and your edits to downloaded files, stay out of it. Files over 100 MB are listed in `.gitignore` instead. When one of them changes on Moodle, or a file you edited changes there, the previous version is kept next to it as `<name> (old <date>)`. The commits use the author `tumcp` and ignore your git hooks and signing settings.
 
 ## Development
 
