@@ -23,13 +23,28 @@ export function isLoggedInUrl(url) {
         !url.pathname.startsWith("/login/") &&
         !url.pathname.startsWith("/Shibboleth.sso"));
 }
+/** Opens the user's Chrome with tumcp's own profile, so TUM IdP (Shibboleth) logins are shared between tools. */
+export async function openChrome() {
+    // Chrome locks its profile directory, so only one login window can be open at a time.
+    if (chromeOpen) {
+        throw new Error("A tuMCP Chrome window is already open for another login. Finish or close it, then try again.");
+    }
+    chromeOpen = true;
+    try {
+        await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+        const context = await chromium.launchPersistentContext(PROFILE_DIR, { channel: "chrome", headless: false });
+        context.on("close", () => (chromeOpen = false));
+        return context;
+    }
+    catch (e) {
+        chromeOpen = false;
+        throw e;
+    }
+}
+let chromeOpen = false;
 /** Opens Chrome for the TUM Shibboleth login and stores the resulting Moodle session. */
 export async function login() {
-    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
-    const context = await chromium.launchPersistentContext(PROFILE_DIR, {
-        channel: "chrome",
-        headless: false,
-    });
+    const context = await openChrome();
     try {
         const page = context.pages()[0] ?? (await context.newPage());
         await page.goto(LOGIN_URL);

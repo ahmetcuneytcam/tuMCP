@@ -1,6 +1,6 @@
 # tuMCP
 
-An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle** (MCP tools) and **thesis topic search** (a skill).
+An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle** and the **TUMonline calendar** (MCP tools), and **thesis topic search** (a skill).
 
 ## Tools
 
@@ -9,6 +9,8 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | `tumLogin` | Opens Google Chrome on the TUM Shibboleth login page. After you sign in, the Moodle session is saved to `~/.tumcp/session.json`. |
 | `listCourses` | Lists your enrolled Moodle courses with their semester (as in Moodle's semester filter) and, if downloaded, `downloadedTo`. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. Optional `semester`, e.g. `SoSe 2026`. |
 | `downloadCourse` | Downloads or updates one or more courses (`courseIds`) into `<destination>/<semester>/<course name>/`: files, folders, pages, section texts, labels and announcements, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Each course folder is a git repo and every sync is a commit, so files that changed on Moodle are updated in place and their earlier versions stay in the git history. Courses downloaded before are remembered in `~/.tumcp/courses.json`, so updating them needs no `destination` or `extras`. |
+| `campusLogin` | Connects to TUMonline (campus.tum.de). Opens Chrome, where you enter your TUM ID and then activate the new token "tuMCP" (with the *Kalender* permission) under Token-Management. The token is saved to `~/.tumcp/campus.json`. |
+| `getCalendar` | Your personal TUMonline calendar (lectures, exercises, exams, own appointments) for a date range: optional `from` and `to` (`YYYY-MM-DD`), by default today and the next 7 days. Times are Munich local time. Cancelled events have `cancelled: true`. |
 
 ## Skills
 
@@ -91,6 +93,18 @@ The Chrome profile lives in `~/.tumcp/chrome-profile`, so while your TUM IdP ses
 The manifest gives every item a stable key and stores its SHA-1 (which Moodle sends as the file's ETag). Updates use conditional requests, so unchanged files aren't downloaded again, and identical files attached in several places are stored once. `README.md` and `_section.md` are regenerated on every sync, unless you edited them: then they're left alone and the report says so.
 
 Each sync is committed to the course folder's git repo (`Sync 2026-11-02: 3 added, 1 updated`, with the files listed in the message), so `git log` shows what changed and when, and `git show` brings back any earlier version. Only files the tool downloaded or generated in that sync are committed: your own notes in the folder, and your edits to downloaded files, stay out of it. Files over 100 MB are listed in `.gitignore` instead. When one of them changes on Moodle, or a file you edited changes there, the previous version is kept next to it as `<name> (old <date>)`. The commits use the author `tumcp` and ignore your git hooks and signing settings.
+
+### TUMonline
+
+TUMonline has a separate web-service API (`campus.tum.de/tumonline/wbservicesbasic.*`), the one the [TUM Campus App](https://github.com/TUM-Dev/campus_flutter) uses. It doesn't use the Moodle session. It uses a personal token instead:
+
+1. `campusLogin` opens Chrome with a small local form where you enter your TUM ID. tuMCP calls `requestToken` with it, and TUMonline creates a token named "tuMCP" and emails you.
+2. A second tab opens campus.tum.de. There you activate the token under Token-Management and allow *Kalender*. Chrome uses the same profile as `tumLogin`, so you are usually already logged in.
+3. tuMCP checks every few seconds and closes the window as soon as the token can read your calendar.
+
+Your TUM ID and the token never reach the AI model. They are not tool arguments, they are not in any tool result or error, and the TUM ID isn't stored. If you delete the token in TUMonline, `getCalendar` asks the agent to call `campusLogin` again. A saved token that isn't activated yet is reused, so you don't collect extra tokens (TUMonline allows 10 per user).
+
+`getCalendar` calls `wbservicesbasic.kalender` and returns only the events in the requested range.
 
 ## Development
 

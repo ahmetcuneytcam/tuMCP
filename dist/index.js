@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { login } from "./auth.js";
+import { addDays, berlinToday, campusLogin, getCalendar, isRealDate } from "./campus.js";
 import { downloadCourses, EXTRAS } from "./download.js";
 import { listCourses } from "./moodle.js";
 const server = new McpServer({ name: "tumcp", version: "0.3.0" });
@@ -84,6 +85,43 @@ server.registerTool("downloadCourse", {
             },
         });
         return text(report);
+    }
+    catch (e) {
+        return errorText(e);
+    }
+});
+server.registerTool("campusLogin", {
+    description: "Connect to TUMonline (campus.tum.de) with a personal TUMonline token, needed by getCalendar. Opens a Chrome window " +
+        "where the user enters their TUM ID and then activates the token on campus.tum.de; the token is saved for later calls. " +
+        "Takes no arguments: never ask the user for their TUM ID in the chat. Use when a TUMonline tool says it isn't connected.",
+}, async () => {
+    try {
+        return text(await campusLogin());
+    }
+    catch (e) {
+        return errorText(e);
+    }
+});
+const DATE = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+    .refine(isRealDate, "Not a real date");
+server.registerTool("getCalendar", {
+    description: "Get the user's personal TUMonline calendar (lectures, exercises, exams and own appointments, as on " +
+        "campus.tum.de's \"My calendar\") for a date range. Times are local time in Munich (Europe/Berlin). " +
+        "`cancelled: true` means the event was cancelled; `lvNr` is the TUMonline course number. Requires campusLogin.",
+    inputSchema: {
+        from: DATE.optional().describe("First day, YYYY-MM-DD. Defaults to today"),
+        to: DATE.optional().describe("Last day (inclusive), YYYY-MM-DD. Defaults to 7 days after `from`"),
+    },
+}, async ({ from, to }) => {
+    const start = from ?? berlinToday();
+    const end = to ?? addDays(start, 7);
+    if (end < start)
+        return text("`to` must not be before `from`.", true);
+    try {
+        const events = await getCalendar(start, end);
+        return text(JSON.stringify({ from: start, to: end, timeZone: "Europe/Berlin", events }, null, 2));
     }
     catch (e) {
         return errorText(e);
