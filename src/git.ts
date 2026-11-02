@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MANIFEST_FILE, TRACK_LIMIT } from "./store.js";
+import { exists } from "./util.js";
 
 /** Thrown when the `git` program isn't installed; every course folder is a git repo, so nothing can be saved. */
 export class GitMissingError extends Error {
@@ -66,7 +67,6 @@ export async function ensureGit(): Promise<void> {
   throw new GitMissingError();
 }
 
-const exists = (path: string) => stat(path).then(() => true, () => false);
 
 const BLOCK_START = "# >>> tumcp (managed automatically; add your own lines outside this block)";
 const BLOCK_END = "# <<< tumcp";
