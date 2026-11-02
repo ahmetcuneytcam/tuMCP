@@ -291,6 +291,67 @@ export function orderSections(state: CourseState): Section[] {
   return ordered;
 }
 
+export interface IndexInput {
+  /** Sections in display order (see orderSections). */
+  ordered: Section[];
+  cms: Map<string, Cm>;
+  /** Each activity's markdown block, by cm id. */
+  blocks: Map<string, string>;
+  summary: (sectionId: string) => string;
+  dirOf: (s: Section) => string;
+  titleOf: (s: Section) => string;
+}
+
+/**
+ * The text of each section's _section.md (by path) and the README's list of sections. A subsection is linked from
+ * its parent's _section.md where its activity is on Moodle, and listed indented under its parent in the README.
+ */
+export function sectionIndexes(o: IndexInput): { files: Map<string, string>; links: string[] } {
+  const byId = new Map(o.ordered.map((s) => [s.id, s]));
+  const children = new Map<string, Section[]>();
+  for (const s of o.ordered) {
+    if (s.parentsectionid && byId.has(s.parentsectionid)) children.set(s.parentsectionid, [...(children.get(s.parentsectionid) ?? []), s]);
+  }
+
+  // Which child section each "subsection" activity stands for: the one with the same name, else the next one left.
+  const subsectionOf = new Map<string, Section>();
+  for (const [parentId, kids] of children) {
+    const subCms = byId.get(parentId)!.cmlist.map((id) => o.cms.get(id)).filter((c): c is Cm => c?.module === "subsection");
+    const free = [...kids];
+    for (const cm of subCms) {
+      const i = free.findIndex((k) => o.titleOf(k) === decode(cm.name));
+      if (i >= 0) subsectionOf.set(cm.id, free.splice(i, 1)[0]);
+    }
+    for (const cm of subCms) if (!subsectionOf.has(cm.id) && free.length) subsectionOf.set(cm.id, free.shift()!);
+  }
+  const placed = new Set(subsectionOf.values());
+
+  const pathOf = (s: Section) => posix.join(o.dirOf(s), "_section.md");
+  const files = new Map<string, string>();
+  // Children come after their parent, so going backwards each child is done before its parent links to it.
+  for (const s of [...o.ordered].reverse()) {
+    const link = (k: Section) => (files.has(pathOf(k)) ? `### ${mdLink(o.titleOf(k), posix.relative(o.dirOf(s), pathOf(k)))}` : undefined);
+    const body = s.cmlist.map((id) => {
+      const k = subsectionOf.get(id);
+      return k ? link(k) : o.blocks.get(id);
+    });
+    for (const k of children.get(s.id) ?? []) if (!placed.has(k)) body.push(link(k));
+    const summary = o.summary(s.id);
+    if (!summary && !body.some(Boolean)) continue;
+    files.set(pathOf(s), [`# ${o.titleOf(s)}`, summary, ...body, `Source: <${s.sectionurl}>`].filter(Boolean).join("\n\n") + "\n");
+  }
+
+  const depth = (s: Section): number => {
+    const parent = s.parentsectionid ? byId.get(s.parentsectionid) : undefined;
+    return parent ? depth(parent) + 1 : 0;
+  };
+  const shown = o.ordered.filter((s) => files.has(pathOf(s)));
+  return {
+    files: new Map(shown.map((s) => [pathOf(s), files.get(pathOf(s))!])), // in display order
+    links: shown.map((s) => `${"  ".repeat(depth(s))}- ${mdLink(o.titleOf(s), pathOf(s))}`),
+  };
+}
+
 export interface DownloadResult {
   courseId: number;
   name: string;
@@ -351,24 +412,16 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
       o.onProgress?.(++done, jobs.length, decode(cm.name));
     });
 
-    const sectionLinks: string[] = [];
-    for (const s of ordered) {
-      const summary = downloader.summary(s.id);
-      const body = s.cmlist.map((id) => blocks.get(id)).filter(Boolean);
-      if (!summary && !body.length) continue;
-      const md = [`# ${titleOf(s)}`, summary, ...body, `Source: <${s.sectionurl}>`].filter(Boolean).join("\n\n") + "\n";
-      // Regenerated every sync: it also reflects the chosen extras, so a diff isn't necessarily a Moodle change.
-      const path = posix.join(dirOf(s), "_section.md");
-      await store.writeIndex(path, md);
-      if (!s.parentsectionid) sectionLinks.push(`- ${mdLink(titleOf(s), path)}`);
-    }
+    // Regenerated every sync: they also reflect the chosen extras, so a diff isn't necessarily a Moodle change.
+    const indexes = sectionIndexes({ ordered, cms, blocks, summary: (id) => downloader.summary(id), dirOf, titleOf });
+    for (const [path, md] of indexes.files) await store.writeIndex(path, md);
 
     const skipped = [...downloader.skipped].map(([what, n]) => `- ${what}: ${n}`);
     const readme = [
       `# ${courseName}`,
       `Moodle: <${course.viewurl}>  \n${semester ? `Semester: ${semester}  \n` : ""}Last synced: ${new Date().toISOString()}`,
       toMarkdown(course.summary),
-      `## Sections\n\n${sectionLinks.join("\n")}`,
+      `## Sections\n\n${indexes.links.join("\n")}`,
       skipped.length ? `## Not downloaded\n\n${skipped.join("\n")}` : "",
     ];
     await store.writeIndex("README.md", readme.filter(Boolean).join("\n\n") + "\n");
