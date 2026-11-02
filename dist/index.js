@@ -41,7 +41,7 @@ server.registerTool("downloadCourse", {
     description: "Download a TUM Moodle course into a local folder: files, folders, pages, section texts and labels, plus optional extras. " +
         "Re-running syncs additively: only new content is downloaded, nothing is stored twice, and local files are never deleted. " +
         "Before calling, ask the user where to save it (never guess a destination) and which extras they want. " +
-        "Files that changed on Moodle are not overwritten on the first call; the result lists them so you can confirm with the user.",
+        "Files that changed on Moodle are updated, and the old version is kept next to them as '<name> (old <date>)'.",
     inputSchema: {
         courseId: z.number().int().describe("Moodle course id, from listCourses"),
         destination: z
@@ -52,16 +52,8 @@ server.registerTool("downloadCourse", {
             .default([])
             .describe("Optional content the user opted into: links (external URL activities, listed in the section notes), " +
             "assignments (descriptions and instructor attachments, not submissions), forums (all discussions as markdown)"),
-        overwriteAll: z
-            .boolean()
-            .default(false)
-            .describe("Overwrite all local files that changed on Moodle. Only after the user was told and didn't object"),
-        overwritePaths: z
-            .array(z.string())
-            .default([])
-            .describe("Overwrite only these changed files (paths as reported by a previous call)"),
     },
-}, async ({ courseId, destination, extras, overwriteAll, overwritePaths }, extra) => {
+}, async ({ courseId, destination, extras }, extra) => {
     if (!isAbsolute(destination))
         return text("`destination` must be an absolute path. Ask the user where to save the course.", true);
     const progressToken = extra._meta?.progressToken;
@@ -70,8 +62,6 @@ server.registerTool("downloadCourse", {
             courseId,
             destination,
             extras,
-            overwriteAll,
-            overwritePaths,
             onProgress: (progress, total, message) => {
                 if (progressToken === undefined)
                     return;

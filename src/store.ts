@@ -24,7 +24,7 @@ interface Manifest {
   index?: Record<string, string>;
 }
 
-export type Outcome = "added" | "unchanged" | "duplicate" | "changed" | "overwritten" | "keptLocalEdits";
+export type Outcome = "added" | "unchanged" | "duplicate" | "updated" | "keptLocalEdits";
 
 /** In-memory content, or an HTTP response whose ETag (on Moodle's pluginfile.php) is the file's SHA-1. */
 export type Payload = Buffer | Response;
@@ -101,8 +101,7 @@ export class CourseStore {
     added: [],
     unchanged: [],
     duplicate: [],
-    changed: [],
-    overwritten: [],
+    updated: [],
     keptLocalEdits: [],
   };
   private readonly claimed: Set<string>;
@@ -112,7 +111,6 @@ export class CourseStore {
   private constructor(
     readonly root: string,
     private readonly manifest: Manifest,
-    private readonly mayOverwrite: (path: string) => boolean,
   ) {
     const entries = Object.values(manifest.entries);
     this.claimed = new Set([...entries.map((e) => e.path), ...Object.values(manifest.dirs)]);
@@ -127,7 +125,6 @@ export class CourseStore {
     destination: string,
     courseId: number,
     folderName: string,
-    mayOverwrite: (path: string) => boolean,
   ): Promise<CourseStore> {
     await mkdir(destination, { recursive: true });
     let root = await findCourseFolder(destination, courseId);
@@ -142,7 +139,7 @@ export class CourseStore {
       }
     }
     await mkdir(root, { recursive: true });
-    return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} }, mayOverwrite);
+    return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} });
   }
 
   async save(): Promise<void> {
@@ -237,14 +234,12 @@ export class CourseStore {
     if (entry && (await exists(this.abs(entry.sameAs ?? entry.path)))) {
       if (entry.sha1 === hash) return { path: this.unchanged(key), consumed: false };
       if (!entry.sameAs) {
-        if (!this.mayOverwrite(entry.path)) {
-          this.results.changed.push(entry.path);
-          return { path: entry.path, consumed: false };
-        }
+        // Changed on Moodle: keep the old version next to it under a new name, then store the new one.
         await this.detachSharers(entry.path, entry.sha1);
+        const backup = await this.keepOldVersion(entry.path);
         await this.write(entry.path, content);
         this.record(key, entry.path, hash);
-        this.results.overwritten.push(entry.path);
+        this.results.updated.push(`${entry.path} (old version kept as ${posix.basename(backup)})`);
         return { path: entry.path, consumed: true };
       }
     }
@@ -290,6 +285,21 @@ export class CourseStore {
     delete first.sameAs;
     for (const e of rest) e.sameAs = target;
     this.bySha1.set(oldHash, target);
+  }
+
+  /** Renames the file at `path` to `<name> (old <date>).<ext>` in the same folder and returns the new path. */
+  private async keepOldVersion(path: string): Promise<string> {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const ext = extname(path);
+    const name = `${posix.basename(path, ext)} (old ${date})${ext}`;
+    for (const candidate of this.candidates(posix.dirname(path), name)) {
+      if (this.claimed.has(candidate) || (await exists(this.abs(candidate)))) continue;
+      this.claimed.add(candidate);
+      await rename(this.abs(path), this.abs(candidate));
+      return candidate;
+    }
+    throw new Error("unreachable");
   }
 
   /** Serializes work on identical content, so two activities sharing a file can't both store it. */

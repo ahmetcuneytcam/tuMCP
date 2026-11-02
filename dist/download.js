@@ -262,8 +262,7 @@ export function orderSections(state) {
 export async function downloadCourse(o) {
     const [course, state] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId)]);
     const courseName = decode(course.fullname);
-    const overwrite = new Set(o.overwritePaths.map((p) => p.replaceAll("\\", "/").replace(/^\/+/, "")));
-    const store = await CourseStore.open(o.destination, o.courseId, courseName, (path) => o.overwriteAll || overwrite.has(path));
+    const store = await CourseStore.open(o.destination, o.courseId, courseName);
     const downloader = new Downloader(store, new Set(o.extras));
     try {
         downloader.indexCoursePage(await moodlePage(`/course/view.php?id=${o.courseId}`));
@@ -333,8 +332,8 @@ export function formatReport(r) {
     const lines = [`Course folder: ${r.folder}`, ""];
     if (results.added.length)
         lines.push(`Added (${results.added.length}):`, list(results.added));
-    if (results.overwritten.length)
-        lines.push(`Overwritten with the newer Moodle version (${results.overwritten.length}):`, list(results.overwritten));
+    if (results.updated.length)
+        lines.push(`Updated to the newer Moodle version (${results.updated.length}):`, list(results.updated));
     lines.push(`Unchanged: ${results.unchanged.length}`);
     if (results.duplicate.length)
         lines.push(`Not stored again, identical content already downloaded (${results.duplicate.length}):`, list(results.duplicate));
@@ -344,10 +343,5 @@ export function formatReport(r) {
         lines.push(`Not regenerated because they were edited locally (${results.keptLocalEdits.length}):`, list(results.keptLocalEdits));
     if (r.errors.length)
         lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
-    if (results.changed.length) {
-        lines.push("", `CHANGED ON MOODLE, local copy kept for now (${results.changed.length}, paths relative to the course folder):`, list(results.changed, Infinity), "Tell the user these files will be overwritten with the newer Moodle version. Unless they object, call downloadCourse again " +
-            "with the same arguments plus overwriteAll=true (or overwritePaths with just the files they agree to). " +
-            "If they want something else, such as keeping a backup, do that first.");
-    }
     return lines.join("\n");
 }

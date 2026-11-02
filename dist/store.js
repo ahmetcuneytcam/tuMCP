@@ -70,22 +70,19 @@ async function readManifest(dir) {
 export class CourseStore {
     root;
     manifest;
-    mayOverwrite;
     results = {
         added: [],
         unchanged: [],
         duplicate: [],
-        changed: [],
-        overwritten: [],
+        updated: [],
         keptLocalEdits: [],
     };
     claimed;
     bySha1 = new Map();
     locks = new Map();
-    constructor(root, manifest, mayOverwrite) {
+    constructor(root, manifest) {
         this.root = root;
         this.manifest = manifest;
-        this.mayOverwrite = mayOverwrite;
         const entries = Object.values(manifest.entries);
         this.claimed = new Set([...entries.map((e) => e.path), ...Object.values(manifest.dirs)]);
         for (const e of entries)
@@ -96,7 +93,7 @@ export class CourseStore {
      * Opens the course's folder in `destination`, reusing an earlier download of the same course if there is one.
      * A new folder never goes into an existing folder that isn't empty, so the user's own files are never touched.
      */
-    static async open(destination, courseId, folderName, mayOverwrite) {
+    static async open(destination, courseId, folderName) {
         await mkdir(destination, { recursive: true });
         let root = await findCourseFolder(destination, courseId);
         if (!root) {
@@ -110,7 +107,7 @@ export class CourseStore {
             }
         }
         await mkdir(root, { recursive: true });
-        return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} }, mayOverwrite);
+        return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} });
     }
     async save() {
         await this.write(MANIFEST_FILE, Buffer.from(JSON.stringify(this.manifest, null, 2)));
@@ -199,14 +196,12 @@ export class CourseStore {
             if (entry.sha1 === hash)
                 return { path: this.unchanged(key), consumed: false };
             if (!entry.sameAs) {
-                if (!this.mayOverwrite(entry.path)) {
-                    this.results.changed.push(entry.path);
-                    return { path: entry.path, consumed: false };
-                }
+                // Changed on Moodle: keep the old version next to it under a new name, then store the new one.
                 await this.detachSharers(entry.path, entry.sha1);
+                const backup = await this.keepOldVersion(entry.path);
                 await this.write(entry.path, content);
                 this.record(key, entry.path, hash);
-                this.results.overwritten.push(entry.path);
+                this.results.updated.push(`${entry.path} (old version kept as ${posix.basename(backup)})`);
                 return { path: entry.path, consumed: true };
             }
         }
@@ -251,6 +246,21 @@ export class CourseStore {
         for (const e of rest)
             e.sameAs = target;
         this.bySha1.set(oldHash, target);
+    }
+    /** Renames the file at `path` to `<name> (old <date>).<ext>` in the same folder and returns the new path. */
+    async keepOldVersion(path) {
+        const now = new Date();
+        const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const ext = extname(path);
+        const name = `${posix.basename(path, ext)} (old ${date})${ext}`;
+        for (const candidate of this.candidates(posix.dirname(path), name)) {
+            if (this.claimed.has(candidate) || (await exists(this.abs(candidate))))
+                continue;
+            this.claimed.add(candidate);
+            await rename(this.abs(path), this.abs(candidate));
+            return candidate;
+        }
+        throw new Error("unreachable");
     }
     /** Serializes work on identical content, so two activities sharing a file can't both store it. */
     async lock(hash) {
