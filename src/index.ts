@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { login } from "./auth.js";
-import { downloadCourse, EXTRAS, formatReport } from "./download.js";
+import { downloadCourses, EXTRAS } from "./download.js";
 import { listCourses } from "./moodle.js";
 
 const server = new McpServer({ name: "tumcp", version: "0.3.0" });
@@ -58,30 +58,40 @@ server.registerTool(
   "downloadCourse",
   {
     description:
-      "Download a TUM Moodle course into a local folder: files, folders, pages, section texts and labels, plus optional extras. " +
+      "Download or update one or more TUM Moodle courses into local folders: files, folders, pages, section texts, labels and " +
+      "announcements, plus optional extras. Each course goes to <destination>/<semester>/<course>/. " +
       "Re-running syncs additively: only new content is downloaded, nothing is stored twice, and local files are never deleted. " +
-      "Before calling, ask the user where to save it (never guess a destination) and which extras they want. " +
-      "Files that changed on Moodle are updated, and the old version is kept next to them as '<name> (old <date>)'.",
+      "Files that changed on Moodle are updated, and the old version is kept next to them as '<name> (old <date>)'. " +
+      "Courses downloaded before (see `downloadedTo` in listCourses) go back to their folder with the extras chosen last time, " +
+      "so no destination or extras are needed to update them. For a course not downloaded before, ask the user where to save it " +
+      "(never guess a destination) and which extras they want.",
     inputSchema: {
-      courseId: z.number().int().describe("Moodle course id, from listCourses"),
+      courseIds: z.array(z.number().int()).min(1).describe("Moodle course ids, from listCourses"),
       destination: z
         .string()
-        .describe("Absolute path of the folder the user chose. The course gets its own subfolder in it"),
+        .optional()
+        .describe(
+          "Absolute path of the folder the user chose, needed only for courses not downloaded before. " +
+            "Each course gets its own subfolder in a semester folder inside it",
+        ),
       extras: z
         .array(z.enum(EXTRAS))
-        .default([])
+        .optional()
         .describe(
           "Optional content the user opted into: links (external URL activities, listed in the section notes), " +
-            "assignments (descriptions and instructor attachments, not submissions), forums (all discussions as markdown)",
+            "assignments (descriptions and instructor attachments, not submissions), forums (all other forums as markdown; " +
+            "announcements are always included). Leave out to keep each course's earlier choice",
         ),
     },
   },
-  async ({ courseId, destination, extras }, extra) => {
-    if (!isAbsolute(destination)) return text("`destination` must be an absolute path. Ask the user where to save the course.", true);
+  async ({ courseIds, destination, extras }, extra) => {
+    if (destination !== undefined && !isAbsolute(destination)) {
+      return text("`destination` must be an absolute path. Ask the user where to save the course.", true);
+    }
     const progressToken = extra._meta?.progressToken;
     try {
-      const result = await downloadCourse({
-        courseId,
+      const report = await downloadCourses({
+        courseIds,
         destination,
         extras,
         onProgress: (progress, total, message) => {
@@ -91,7 +101,7 @@ server.registerTool(
             .catch(() => {});
         },
       });
-      return text(formatReport(result));
+      return text(report);
     } catch (e) {
       return errorText(e);
     }

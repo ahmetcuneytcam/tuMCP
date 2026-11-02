@@ -1,4 +1,5 @@
 import { getSession, isLoggedInUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { Registry } from "./registry.js";
 import { parseSemesters, semesterFromShortname, semesterKey, type SemesterInfo } from "./semester.js";
 
 const SESSION_ERRORS = new Set(["servicerequireslogin", "invalidsesskey", "requireloginerror"]);
@@ -143,7 +144,7 @@ export function semesterOf(course: Pick<RawCourse, "id" | "shortname">, semester
 }
 
 export async function listCourses(classification: Classification = "all", semester?: string) {
-  const [courses, semesters] = await Promise.all([enrolledCourses(classification), getSemesters()]);
+  const [courses, semesters, registry] = await Promise.all([enrolledCourses(classification), getSemesters(), Registry.load()]);
   const wanted = semester ? semesterKey(semester) : undefined;
   if (semester && !wanted) {
     throw new Error(`Unknown semester "${semester}". Use the form "SoSe 2026" or "WiSe 2025/2026". Known: ${semesters.labels.join(", ")}`);
@@ -158,6 +159,7 @@ export async function listCourses(classification: Classification = "all", semest
       startdate: toIso(c.startdate),
       enddate: toIso(c.enddate),
       progress: c.progress ?? null,
+      downloadedTo: registry.get(c.id)?.folder ?? null,
     }))
     .filter((c) => !wanted || (c.semester && semesterKey(c.semester) === wanted));
 }

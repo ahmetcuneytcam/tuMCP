@@ -1,8 +1,10 @@
 import { parse, type HTMLElement } from "node-html-parser";
 import TurndownService from "turndown";
-import { join, posix } from "node:path";
+import { access } from "node:fs/promises";
+import { dirname, join, posix } from "node:path";
 import { NotAuthenticatedError } from "./auth.js";
 import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
+import { Registry } from "./registry.js";
 import { semesterFolder } from "./semester.js";
 import { CourseStore, sanitize } from "./store.js";
 
@@ -13,6 +15,8 @@ export interface DownloadOptions {
   courseId: number;
   destination: string;
   extras: Extra[];
+  /** The course folder of an earlier download, if known, so it is updated in place. */
+  knownFolder?: string;
   onProgress?: (done: number, total: number, message: string) => void;
 }
 
@@ -281,6 +285,8 @@ export function orderSections(state: CourseState): Section[] {
 }
 
 export interface DownloadResult {
+  courseId: number;
+  name: string;
   folder: string;
   store: CourseStore;
   skipped: Map<string, number>;
@@ -294,7 +300,7 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
 
   // <destination>/<semester>/<course>/; a download made before semester folders existed is still found and kept.
   const parent = join(o.destination, semester ? semesterFolder(semester) : "Other semesters");
-  const store = await CourseStore.open(parent, o.courseId, courseName, [o.destination]);
+  const store = await CourseStore.open(parent, o.courseId, courseName, [o.destination, ...(o.knownFolder ? [dirname(o.knownFolder)] : [])]);
   const downloader = new Downloader(store, new Set(o.extras));
 
   try {
@@ -359,14 +365,14 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
     await store.save();
   }
 
-  return { folder: store.root, store, skipped: downloader.skipped, errors: downloader.errors };
+  return { courseId: o.courseId, name: courseName, folder: store.root, store, skipped: downloader.skipped, errors: downloader.errors };
 }
 
 export function formatReport(r: DownloadResult): string {
   const { results } = r.store;
   const list = (items: string[], max = 30) =>
     items.slice(0, max).map((i) => `  - ${i}`).join("\n") + (items.length > max ? `\n  - … and ${items.length - max} more` : "");
-  const lines = [`Course folder: ${r.folder}`, ""];
+  const lines = [`## ${r.name} (${r.courseId})`, `Course folder: ${r.folder}`];
   if (results.added.length) lines.push(`Added (${results.added.length}):`, list(results.added));
   if (results.updated.length) lines.push(`Updated to the newer Moodle version (${results.updated.length}):`, list(results.updated));
   lines.push(`Unchanged: ${results.unchanged.length}`);
@@ -376,4 +382,60 @@ export function formatReport(r: DownloadResult): string {
     lines.push(`Not regenerated because they were edited locally (${results.keptLocalEdits.length}):`, list(results.keptLocalEdits));
   if (r.errors.length) lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
   return lines.join("\n");
+}
+
+export interface DownloadManyOptions {
+  courseIds: number[];
+  /** Folder for courses not downloaded before. Courses downloaded before go back to their own folder. */
+  destination?: string;
+  /** Extras for every course; when left out, each course keeps the extras chosen last time (none for new courses). */
+  extras?: Extra[];
+  registry?: Registry;
+  onProgress?: (done: number, total: number, message: string) => void;
+}
+
+const folderExists = (path: string) => access(join(path, ".tumcp-manifest.json")).then(() => true, () => false);
+
+/**
+ * Downloads or updates several courses one after another and returns one report. Each course is remembered in
+ * the registry, so later updates need neither a destination nor the extras again. A failing course doesn't stop
+ * the others, but an expired session does.
+ */
+export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
+  const registry = o.registry ?? (await Registry.load());
+  const reports: string[] = [];
+  const needDestination: number[] = [];
+  for (const [i, courseId] of o.courseIds.entries()) {
+    const known = registry.get(courseId);
+    const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
+    const destination = knownFolder ? known!.destination : o.destination;
+    if (!destination) {
+      needDestination.push(courseId);
+      continue;
+    }
+    const extras = o.extras ?? known?.extras ?? [];
+    try {
+      const result = await downloadCourse({
+        courseId,
+        destination,
+        extras,
+        knownFolder,
+        onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
+      });
+      registry.set(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });
+      await registry.save();
+      reports.push(formatReport(result));
+    } catch (e) {
+      if (e instanceof NotAuthenticatedError) throw e;
+      reports.push(`## Course ${courseId}\nFailed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (needDestination.length) {
+    reports.push(
+      `## Not downloaded yet: ${needDestination.join(", ")}\n` +
+        "These courses were never downloaded (or their folder is gone), so a destination is needed. " +
+        "Ask the user where to save them and call again with `destination`.",
+    );
+  }
+  return reports.join("\n\n");
 }

@@ -10,7 +10,7 @@ const LOGIN_URL =
   `?providerId=${encodeURIComponent("https://tumidp.lrz.de/idp/shibboleth")}` +
   `&target=${encodeURIComponent(`${MOODLE_URL}/auth/shibboleth/index.php`)}`;
 
-const DATA_DIR = join(homedir(), ".tumcp");
+export const DATA_DIR = join(homedir(), ".tumcp");
 const SESSION_FILE = join(DATA_DIR, "session.json");
 const PROFILE_DIR = join(DATA_DIR, "chrome-profile");
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
