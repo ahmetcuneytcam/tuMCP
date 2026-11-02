@@ -147,7 +147,11 @@ export function semesterOf(course: Pick<RawCourse, "id" | "shortname">, semester
 export async function listCourses(classification: Classification = "all", semester?: string) {
   const [courses, semesters, registry] = await Promise.all([
     enrolledCourses(classification),
-    getSemesters(),
+    // Semesters are extra information: without them courses are still listed, only with fewer semesters known.
+    getSemesters().catch((e): SemesterInfo => {
+      if (e instanceof NotAuthenticatedError) throw e;
+      return { byCourse: new Map(), labels: [] };
+    }),
     Registry.load().catch((e) => {
       if (e instanceof RegistryDamagedError) return e;
       throw e;
