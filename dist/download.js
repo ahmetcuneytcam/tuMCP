@@ -2,16 +2,19 @@ import { parse } from "node-html-parser";
 import TurndownService from "turndown";
 import { access } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { NotAuthenticatedError } from "./auth.js";
-import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf } from "./moodle.js";
-import { Registry } from "./registry.js";
+import { MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { CourseLookup, getCourseState, moodleFetch, moodlePage, semesterOf } from "./moodle.js";
+import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
+import { commitSync, ensureGit } from "./git.js";
 import { CourseStore, sanitize } from "./store.js";
 export const EXTRAS = ["links", "assignments", "forums"];
 const CONCURRENCY = 4;
 const MAX_FORUM_PAGES = 50;
 /** Discussions loaded at once per forum, on top of the activity downloads already running. */
 const FORUM_CONCURRENCY = 2;
+/** Files loaded at once per folder or assignment, on top of the activity downloads already running. */
+const FILE_CONCURRENCY = 2;
 const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
 turndown.remove(["script", "style"]);
 const toMarkdown = (html) => (html ? turndown.turndown(html).trim() : "");
@@ -128,11 +131,11 @@ class Downloader {
         const folderDir = this.store.dir(`folder:${cm.id}`, dir, name);
         const root = parse(await moodlePage(`/mod/folder/view.php?id=${cm.id}`));
         const urls = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_folder/content/']"));
-        for (const url of urls) {
+        await runPool(urls, FILE_CONCURRENCY, async (url) => {
             const segments = url.pathname.split("/mod_folder/content/")[1].split("/").slice(1).map(decodeURIComponent);
             const subdir = posix.join(folderDir, ...segments.slice(0, -1).map((s) => sanitize(s)));
             await this.file(`folder:${cm.id}/${segments.join("/")}`, subdir, url.href);
-        }
+        });
         return urls.length ? folderDir : undefined;
     }
     async page(cm, dir, name) {
@@ -163,9 +166,8 @@ class Downloader {
         const intro = toMarkdown(root.querySelector("#region-main .activity-description")?.innerHTML);
         const md = [`# ${name}`, dates, intro, `Source: <${cm.url}>`].filter(Boolean).join("\n\n") + "\n";
         await this.store.put(`assign:${cm.id}`, assignDir, "description.md", Buffer.from(md));
-        for (const url of uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_assign/introattachment/']"))) {
-            await this.file(`assign:${cm.id}/${fileNameOf(url)}`, assignDir, url.href);
-        }
+        const attachments = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_assign/introattachment/']"));
+        await runPool(attachments, FILE_CONCURRENCY, (url) => this.file(`assign:${cm.id}/${fileNameOf(url)}`, assignDir, url.href).then(() => { }));
         return assignDir;
     }
     async forum(cm, dir, name, firstPage) {
@@ -176,7 +178,7 @@ class Downloader {
             const before = discussions.size;
             // Only the forum's own list: side blocks such as "Latest announcements" link to other forums' discussions.
             for (const a of root.querySelectorAll("#region-main a[href*='discuss.php?d=']")) {
-                const url = new URL(a.getAttribute("href"), cm.url);
+                const url = new URL(a.getAttribute("href"), cm.url ?? MOODLE_URL);
                 if (!url.searchParams.has("parent"))
                     discussions.add(url.searchParams.get("d"));
             }
@@ -202,7 +204,7 @@ class Downloader {
             for (const a of post.querySelectorAll("a[href*='/mod_forum/attachment/']")) {
                 if (a.closest("[data-region='post']") !== post)
                     continue;
-                const url = new URL(a.getAttribute("href"));
+                const url = new URL(a.getAttribute("href"), MOODLE_URL);
                 const path = await this.file(`forumpost:${post.getAttribute("data-post-id")}/${fileNameOf(url)}`, posix.join(forumDir, "attachments"), url.href);
                 attachments.push(`- ${mdLink(fileNameOf(url), posix.relative(forumDir, path))}`);
             }
@@ -217,7 +219,7 @@ class Downloader {
 function uniqueLinks(anchors) {
     const seen = new Map();
     for (const a of anchors) {
-        const url = new URL(a.getAttribute("href"));
+        const url = new URL(a.getAttribute("href"), MOODLE_URL);
         url.search = "";
         seen.set(url.href, url);
     }
@@ -268,11 +270,65 @@ export function orderSections(state) {
         visit(byId.get(id));
     return ordered;
 }
+/**
+ * The text of each section's _section.md (by path) and the README's list of sections. A subsection is linked from
+ * its parent's _section.md where its activity is on Moodle, and listed indented under its parent in the README.
+ */
+export function sectionIndexes(o) {
+    const byId = new Map(o.ordered.map((s) => [s.id, s]));
+    const children = new Map();
+    for (const s of o.ordered) {
+        if (s.parentsectionid && byId.has(s.parentsectionid))
+            children.set(s.parentsectionid, [...(children.get(s.parentsectionid) ?? []), s]);
+    }
+    // Which child section each "subsection" activity stands for: the one with the same name, else the next one left.
+    const subsectionOf = new Map();
+    for (const [parentId, kids] of children) {
+        const subCms = byId.get(parentId).cmlist.map((id) => o.cms.get(id)).filter((c) => c?.module === "subsection");
+        const free = [...kids];
+        for (const cm of subCms) {
+            const i = free.findIndex((k) => o.titleOf(k) === decode(cm.name));
+            if (i >= 0)
+                subsectionOf.set(cm.id, free.splice(i, 1)[0]);
+        }
+        for (const cm of subCms)
+            if (!subsectionOf.has(cm.id) && free.length)
+                subsectionOf.set(cm.id, free.shift());
+    }
+    const placed = new Set(subsectionOf.values());
+    const pathOf = (s) => posix.join(o.dirOf(s), "_section.md");
+    const files = new Map();
+    // Children come after their parent, so going backwards each child is done before its parent links to it.
+    for (const s of [...o.ordered].reverse()) {
+        const link = (k) => (files.has(pathOf(k)) ? `### ${mdLink(o.titleOf(k), posix.relative(o.dirOf(s), pathOf(k)))}` : undefined);
+        const body = s.cmlist.map((id) => {
+            const k = subsectionOf.get(id);
+            return k ? link(k) : o.blocks.get(id);
+        });
+        for (const k of children.get(s.id) ?? [])
+            if (!placed.has(k))
+                body.push(link(k));
+        const summary = o.summary(s.id);
+        if (!summary && !body.some(Boolean))
+            continue;
+        files.set(pathOf(s), [`# ${o.titleOf(s)}`, summary, ...body, `Source: <${s.sectionurl}>`].filter(Boolean).join("\n\n") + "\n");
+    }
+    const depth = (s) => {
+        const parent = s.parentsectionid ? byId.get(s.parentsectionid) : undefined;
+        return parent ? depth(parent) + 1 : 0;
+    };
+    const shown = o.ordered.filter((s) => files.has(pathOf(s)));
+    return {
+        files: new Map(shown.map((s) => [pathOf(s), files.get(pathOf(s))])), // in display order
+        links: shown.map((s) => `${"  ".repeat(depth(s))}- ${mdLink(o.titleOf(s), pathOf(s))}`),
+    };
+}
 export async function downloadCourse(o) {
-    // All three load in parallel, but getCourse's error ("not among your enrolled courses") is the clearest, so it's awaited first.
-    const others = Promise.all([getCourseState(o.courseId), getSemesters()]);
+    // All three load in parallel, but the course lookup's error ("not among your enrolled courses") is the clearest, so it's awaited first.
+    const lookup = o.lookup ?? new CourseLookup();
+    const others = Promise.all([getCourseState(o.courseId), lookup.semesters()]);
     others.catch(() => { });
-    const course = await getCourse(o.courseId);
+    const course = await lookup.course(o.courseId);
     const [state, semesters] = await others;
     const semester = semesterOf(course, semesters);
     const courseName = decode(course.fullname);
@@ -280,6 +336,8 @@ export async function downloadCourse(o) {
     const parent = join(o.destination, semester ? semesterFolder(semester) : "Other semesters");
     const store = await CourseStore.open(parent, o.courseId, courseName, [o.destination, ...(o.knownFolder ? [dirname(o.knownFolder)] : [])]);
     const downloader = new Downloader(store, new Set(o.extras));
+    let completed = false;
+    let committed = false;
     try {
         downloader.indexCoursePage(await moodlePage(`/course/view.php?id=${o.courseId}`));
         // Courses that show one section per page only render the current one on the main page.
@@ -314,33 +372,51 @@ export async function downloadCourse(o) {
             blocks.set(cm.id, await downloader.activity(cm, dirOf(s)));
             o.onProgress?.(++done, jobs.length, decode(cm.name));
         });
-        const sectionLinks = [];
-        for (const s of ordered) {
-            const summary = downloader.summary(s.id);
-            const body = s.cmlist.map((id) => blocks.get(id)).filter(Boolean);
-            if (!summary && !body.length)
-                continue;
-            const md = [`# ${titleOf(s)}`, summary, ...body, `Source: <${s.sectionurl}>`].filter(Boolean).join("\n\n") + "\n";
-            // Regenerated every sync: it also reflects the chosen extras, so a diff isn't necessarily a Moodle change.
-            const path = posix.join(dirOf(s), "_section.md");
+        // Regenerated every sync: they also reflect the chosen extras, so a diff isn't necessarily a Moodle change.
+        const indexes = sectionIndexes({ ordered, cms, blocks, summary: (id) => downloader.summary(id), dirOf, titleOf });
+        for (const [path, md] of indexes.files)
             await store.writeIndex(path, md);
-            if (!s.parentsectionid)
-                sectionLinks.push(`- ${mdLink(titleOf(s), path)}`);
-        }
         const skipped = [...downloader.skipped].map(([what, n]) => `- ${what}: ${n}`);
         const readme = [
             `# ${courseName}`,
-            `Moodle: <${course.viewurl}>  \n${semester ? `Semester: ${semester}  \n` : ""}Last synced: ${new Date().toISOString()}`,
+            // No sync date here: README would change on every sync, and the git log has the dates.
+            `Moodle: <${course.viewurl}>${semester ? `  \nSemester: ${semester}` : ""}`,
             toMarkdown(course.summary),
-            `## Sections\n\n${sectionLinks.join("\n")}`,
+            `## Sections\n\n${indexes.links.join("\n")}`,
             skipped.length ? `## Not downloaded\n\n${skipped.join("\n")}` : "",
         ];
         await store.writeIndex("README.md", readme.filter(Boolean).join("\n\n") + "\n");
+        completed = true;
     }
     finally {
         await store.save();
+        // Also after a failed download, so the files it did write are in the history.
+        try {
+            committed = await commitSync(store.root, {
+                tracked: store.trackedPaths(),
+                written: store.writtenPaths(),
+                message: (first) => commitMessage(store, first, completed),
+            });
+        }
+        catch (e) {
+            if (completed)
+                throw new Error(`The course was downloaded, but saving its history failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
     }
-    return { courseId: o.courseId, name: courseName, folder: store.root, store, skipped: downloader.skipped, errors: downloader.errors };
+    return { courseId: o.courseId, name: courseName, folder: store.root, store, committed, skipped: downloader.skipped, errors: downloader.errors };
+}
+function commitMessage(store, first, completed) {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const { added, updated } = store.results;
+    const incomplete = completed ? "" : " (incomplete, the download stopped early)";
+    if (first)
+        return `${store.existedBefore ? "Start history" : "First download"} ${date}${incomplete}`;
+    const counts = [added.length && `${added.length} added`, updated.length && `${updated.length} updated`].filter(Boolean).join(", ");
+    const list = (title, items) => (items.length ? `${title}:\n${items.map((i) => `- ${i}`).join("\n")}` : "");
+    return [`Sync ${date}: ${counts || "section notes changed"}${incomplete}`, list("Added", added), list("Updated", updated)]
+        .filter(Boolean)
+        .join("\n\n");
 }
 export function formatReport(r) {
     const { results } = r.store;
@@ -348,8 +424,9 @@ export function formatReport(r) {
     const lines = [`## ${r.name} (${r.courseId})`, `Course folder: ${r.folder}`];
     if (results.added.length)
         lines.push(`Added (${results.added.length}):`, list(results.added));
-    if (results.updated.length)
-        lines.push(`Updated to the newer Moodle version (${results.updated.length}):`, list(results.updated));
+    if (results.updated.length) {
+        lines.push(`Updated to the newer Moodle version, earlier version in the git history (${results.updated.length}):`, list(results.updated));
+    }
     lines.push(`Unchanged: ${results.unchanged.length}`);
     if (results.duplicate.length)
         lines.push(`Not stored again, identical content already downloaded (${results.duplicate.length}):`, list(results.duplicate));
@@ -359,7 +436,25 @@ export function formatReport(r) {
         lines.push(`Not regenerated because they were edited locally (${results.keptLocalEdits.length}):`, list(results.keptLocalEdits));
     if (r.errors.length)
         lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
+    lines.push(r.committed ? "History: this sync is saved as a new git commit." : "History: nothing changed, no new git commit.");
     return lines.join("\n");
+}
+const courseLocks = new Map();
+/** Runs `fn` once no other download of the same course is running in this process. */
+async function withCourseLock(courseId, fn) {
+    const previous = courseLocks.get(courseId) ?? Promise.resolve();
+    let release;
+    const mine = new Promise((resolve) => (release = resolve));
+    courseLocks.set(courseId, mine);
+    await previous;
+    try {
+        return await fn();
+    }
+    finally {
+        release();
+        if (courseLocks.get(courseId) === mine)
+            courseLocks.delete(courseId);
+    }
 }
 const folderExists = (path) => access(join(path, ".tumcp-manifest.json")).then(() => true, () => false);
 /**
@@ -368,32 +463,42 @@ const folderExists = (path) => access(join(path, ".tumcp-manifest.json")).then((
  * the others, but an expired session does.
  */
 export async function downloadCourses(o) {
-    const registry = o.registry ?? (await Registry.load());
+    // Loaded first, so a damaged courses.json stops everything before any download.
+    const loadRegistry = () => (o.registry ? Promise.resolve(o.registry) : Registry.load());
+    await ensureGit();
+    await loadRegistry();
+    const lookup = new CourseLookup();
     const reports = [];
     const needDestination = [];
     for (const [i, courseId] of o.courseIds.entries()) {
-        const known = registry.get(courseId);
-        const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
-        const destination = knownFolder ? known.destination : o.destination;
-        if (!destination) {
-            needDestination.push(courseId);
-            continue;
-        }
-        const extras = o.extras ?? known?.extras ?? [];
         try {
-            const result = await downloadCourse({
-                courseId,
-                destination,
-                extras,
-                knownFolder,
-                onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
+            // Another call downloading the same course at the same time finishes first; its record is then read here.
+            const report = await withCourseLock(courseId, async () => {
+                const registry = await loadRegistry();
+                const known = registry.get(courseId);
+                const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
+                const destination = knownFolder ? known.destination : o.destination;
+                if (!destination)
+                    return undefined;
+                const extras = o.extras ?? known?.extras ?? [];
+                const result = await downloadCourse({
+                    courseId,
+                    destination,
+                    extras,
+                    knownFolder,
+                    lookup,
+                    onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
+                });
+                await registry.update(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });
+                return formatReport(result);
             });
-            registry.set(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });
-            await registry.save();
-            reports.push(formatReport(result));
+            if (report === undefined)
+                needDestination.push(courseId);
+            else
+                reports.push(report);
         }
         catch (e) {
-            if (e instanceof NotAuthenticatedError)
+            if (e instanceof NotAuthenticatedError || e instanceof RegistryDamagedError)
                 throw e;
             reports.push(`## Course ${courseId}\nFailed: ${e instanceof Error ? e.message : String(e)}`);
         }

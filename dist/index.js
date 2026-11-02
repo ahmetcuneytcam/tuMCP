@@ -35,7 +35,8 @@ server.registerTool("listCourses", {
     },
 }, async ({ classification, semester }) => {
     try {
-        return text(JSON.stringify(await listCourses(classification, semester), null, 2));
+        const { courses, notice } = await listCourses(classification, semester);
+        return text((notice ? `Note: ${notice}\n\n` : "") + JSON.stringify(courses, null, 2));
     }
     catch (e) {
         return errorText(e);
@@ -45,7 +46,8 @@ server.registerTool("downloadCourse", {
     description: "Download or update one or more TUM Moodle courses into local folders: files, folders, pages, section texts, labels and " +
         "announcements, plus optional extras. Each course goes to <destination>/<semester>/<course>/. " +
         "Re-running syncs additively: only new content is downloaded, nothing is stored twice, and local files are never deleted. " +
-        "Files that changed on Moodle are updated, and the old version is kept next to them as '<name> (old <date>)'. " +
+        "Each course folder is a git repo and every sync is a commit, so files that changed on Moodle are updated in place " +
+        "and earlier versions are in the git history (use git to show what changed or an older version). Requires git. " +
         "Courses downloaded before (see `downloadedTo` in listCourses) go back to their folder with the extras chosen last time, " +
         "so no destination or extras are needed to update them. For a course not downloaded before, ask the user where to save it " +
         "(never guess a destination) and which extras they want.",

@@ -1,5 +1,5 @@
 import { getSession, isLoggedInUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
-import { Registry } from "./registry.js";
+import { Registry, RegistryDamagedError } from "./registry.js";
 import { parseSemesters, semesterFromShortname, semesterKey } from "./semester.js";
 const SESSION_ERRORS = new Set(["servicerequireslogin", "invalidsesskey", "requireloginerror"]);
 /** Calls a Moodle external function through the web UI's AJAX endpoint. */
@@ -53,7 +53,7 @@ export async function moodleFetch(pathOrUrl, opts = {}) {
         if (opts.redirect === "manual") {
             // A link activity may itself point at a Moodle login page, so only blame the session if it really expired.
             if (toLogin)
-                await moodleFetch("/my/");
+                await (await moodleFetch("/my/")).body?.cancel();
             return new Response(null, { status: res.status, headers: res.headers });
         }
         if (toLogin)
@@ -76,11 +76,26 @@ async function enrolledCourses(classification) {
     const { courses } = await call("core_course_get_enrolled_courses_by_timeline_classification", { classification, limit: 0, offset: 0, sort: "fullname" });
     return courses;
 }
-export async function getCourse(courseId) {
-    const course = (await enrolledCourses("all")).find((c) => c.id === courseId);
-    if (!course)
-        throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
-    return course;
+/** Calls `load` once and reuses its result; after a failure the next call tries again. */
+function once(load) {
+    let result;
+    return () => (result ??= load().catch((e) => {
+        result = undefined;
+        throw e;
+    }));
+}
+/** Finds enrolled courses and their semesters, loading each list from Moodle at most once (e.g. for a batch). */
+export class CourseLookup {
+    all = once(() => enrolledCourses("all"));
+    hidden = once(() => enrolledCourses("hidden"));
+    semesters = once(getSemesters);
+    async course(courseId) {
+        // "all" leaves out courses the user hid on their dashboard.
+        const course = (await this.all()).find((c) => c.id === courseId) ?? (await this.hidden()).find((c) => c.id === courseId);
+        if (!course)
+            throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
+        return course;
+    }
 }
 /** The semester of each course, as in the "Semester" filter on Moodle's start page. */
 export async function getSemesters() {
@@ -89,13 +104,30 @@ export async function getSemesters() {
 export function semesterOf(course, semesters) {
     return semesters.byCourse.get(course.id) ?? semesterFromShortname(course.shortname) ?? null;
 }
+/** Courses, plus a notice when the saved download folders couldn't be read. */
 export async function listCourses(classification = "all", semester) {
-    const [courses, semesters, registry] = await Promise.all([enrolledCourses(classification), getSemesters(), Registry.load()]);
+    const [courses, semesters, registry] = await Promise.all([
+        enrolledCourses(classification),
+        // Semesters are extra information: without them courses are still listed, only with fewer semesters known.
+        getSemesters().catch((e) => {
+            if (e instanceof NotAuthenticatedError)
+                throw e;
+            return { byCourse: new Map(), labels: [] };
+        }),
+        Registry.load().catch((e) => {
+            if (e instanceof RegistryDamagedError)
+                return e;
+            throw e;
+        }),
+    ]);
+    const notice = registry instanceof RegistryDamagedError
+        ? `Saved download folders couldn't be read, so downloadedTo is null for every course. ${registry.message}`
+        : undefined;
     const wanted = semester ? semesterKey(semester) : undefined;
     if (semester && !wanted) {
         throw new Error(`Unknown semester "${semester}". Use the form "SoSe 2026" or "WiSe 2025/2026". Known: ${semesters.labels.join(", ")}`);
     }
-    return courses
+    const list = courses
         .map((c) => ({
         id: c.id,
         fullname: c.fullname,
@@ -105,7 +137,8 @@ export async function listCourses(classification = "all", semester) {
         startdate: toIso(c.startdate),
         enddate: toIso(c.enddate),
         progress: c.progress ?? null,
-        downloadedTo: registry.get(c.id)?.folder ?? null,
+        downloadedTo: registry instanceof Registry ? (registry.get(c.id)?.folder ?? null) : null,
     }))
         .filter((c) => !wanted || (c.semester && semesterKey(c.semester) === wanted));
+    return { courses: list, notice };
 }
