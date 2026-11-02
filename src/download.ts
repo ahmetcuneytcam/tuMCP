@@ -24,6 +24,8 @@ type Section = CourseState["section"][number];
 
 const CONCURRENCY = 4;
 const MAX_FORUM_PAGES = 50;
+/** Discussions loaded at once per forum, on top of the activity downloads already running. */
+const FORUM_CONCURRENCY = 2;
 
 const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
 turndown.remove(["script", "style"]);
@@ -193,7 +195,7 @@ class Downloader {
       }
       if (discussions.size === before) break;
     }
-    for (const id of discussions) await this.discussion(id, forumDir);
+    await runPool([...discussions], FORUM_CONCURRENCY, (id) => this.discussion(id, forumDir));
     return forumDir;
   }
 
@@ -289,8 +291,7 @@ export interface DownloadResult {
 }
 
 export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult> {
-  const course = await getCourse(o.courseId);
-  const state = await getCourseState(o.courseId);
+  const [course, state] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId)]);
   const courseName = decode(course.fullname);
 
   const overwrite = new Set(o.overwritePaths.map((p) => p.replaceAll("\\", "/").replace(/^\/+/, "")));
@@ -299,10 +300,11 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
 
   try {
     downloader.indexCoursePage(await moodlePage(`/course/view.php?id=${o.courseId}`));
-    for (const section of state.section) {
-      // Courses that show one section per page only render the current one on the main page.
-      if (!downloader.hasSection(section.id)) downloader.indexCoursePage(await moodlePage(section.sectionurl));
-    }
+    // Courses that show one section per page only render the current one on the main page.
+    const missing = state.section.filter((s) => !downloader.hasSection(s.id));
+    const pages = new Map<string, string>();
+    await runPool(missing, CONCURRENCY, async (s) => void pages.set(s.id, await moodlePage(s.sectionurl)));
+    for (const s of missing) downloader.indexCoursePage(pages.get(s.id)!);
 
     const byId = new Map(state.section.map((s) => [s.id, s]));
     const cms = new Map(state.cm.map((c) => [c.id, c]));
