@@ -47,10 +47,15 @@ export async function moodleFetch(pathOrUrl, opts = {}) {
         }
         await res.body?.cancel();
         const next = new URL(location, url);
-        if (next.host === MOODLE_HOST && !isLoggedInUrl(next))
-            throw new NotAuthenticatedError();
-        if (opts.redirect === "manual")
+        const toLogin = next.host === MOODLE_HOST && !isLoggedInUrl(next);
+        if (opts.redirect === "manual") {
+            // A link activity may itself point at a Moodle login page, so only blame the session if it really expired.
+            if (toLogin)
+                await moodleFetch("/my/");
             return new Response(null, { status: res.status, headers: res.headers });
+        }
+        if (toLogin)
+            throw new NotAuthenticatedError();
         if (next.host !== MOODLE_HOST)
             throw new Error(`${url.href} redirected outside Moodle to ${next.href}`);
         url = next;

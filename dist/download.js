@@ -163,7 +163,8 @@ class Downloader {
         for (let page = 0; page < MAX_FORUM_PAGES; page++) {
             const root = parse(await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=${page}`));
             const before = discussions.size;
-            for (const a of root.querySelectorAll("a[href*='discuss.php?d=']")) {
+            // Only the forum's own list: side blocks such as "Latest announcements" link to other forums' discussions.
+            for (const a of root.querySelectorAll("#region-main a[href*='discuss.php?d=']")) {
                 const url = new URL(a.getAttribute("href"), cm.url);
                 if (!url.searchParams.has("parent"))
                     discussions.add(url.searchParams.get("d"));
@@ -212,20 +213,50 @@ function uniqueLinks(anchors) {
     }
     return [...seen.values()];
 }
+/**
+ * Runs `fn` on all items, at most `limit` at a time. After a failure no new items start, but it waits for the
+ * running ones to finish before rethrowing, so nothing is still writing files when the manifest is saved.
+ */
 async function runPool(items, limit, fn) {
     let next = 0;
-    let failed = false;
+    let failure;
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-        while (!failed && next < items.length) {
+        while (!failure && next < items.length) {
             try {
                 await fn(items[next++]);
             }
-            catch (e) {
-                failed = true;
-                throw e;
+            catch (error) {
+                failure ??= { error };
             }
         }
     }));
+    if (failure)
+        throw failure.error;
+}
+/**
+ * Sections in display order. Subsections (Moodle 4.5+) may be missing from `sectionlist`; each one is placed
+ * right after its parent (and that parent's other subsections), so its content is downloaded into the parent's folder.
+ */
+export function orderSections(state) {
+    const byId = new Map(state.section.map((s) => [s.id, s]));
+    const listed = new Set(state.course.sectionlist);
+    const children = new Map();
+    for (const s of state.section) {
+        if (listed.has(s.id) || !s.parentsectionid)
+            continue;
+        children.set(s.parentsectionid, [...(children.get(s.parentsectionid) ?? []), s]);
+    }
+    const ordered = [];
+    const visit = (s) => {
+        if (!s || ordered.includes(s))
+            return;
+        ordered.push(s);
+        for (const child of children.get(s.id) ?? [])
+            visit(child);
+    };
+    for (const id of state.course.sectionlist)
+        visit(byId.get(id));
+    return ordered;
 }
 export async function downloadCourse(o) {
     const course = await getCourse(o.courseId);
@@ -243,7 +274,7 @@ export async function downloadCourse(o) {
         }
         const byId = new Map(state.section.map((s) => [s.id, s]));
         const cms = new Map(state.cm.map((c) => [c.id, c]));
-        const ordered = state.course.sectionlist.map((id) => byId.get(id)).filter((s) => !!s);
+        const ordered = orderSections(state);
         const titleOf = (s) => decode(s.rawtitle ?? s.title) || `Section ${s.number}`;
         const dirs = new Map();
         const dirOf = (s) => {
