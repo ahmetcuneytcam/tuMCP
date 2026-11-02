@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { NotAuthenticatedError } from "./auth.js";
 import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
-import { Registry } from "./registry.js";
+import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
 import { CourseStore, sanitize } from "./store.js";
 
@@ -405,6 +405,23 @@ export interface DownloadManyOptions {
   onProgress?: (done: number, total: number, message: string) => void;
 }
 
+const courseLocks = new Map<number, Promise<void>>();
+
+/** Runs `fn` once no other download of the same course is running in this process. */
+async function withCourseLock<T>(courseId: number, fn: () => Promise<T>): Promise<T> {
+  const previous = courseLocks.get(courseId) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => (release = resolve));
+  courseLocks.set(courseId, mine);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (courseLocks.get(courseId) === mine) courseLocks.delete(courseId);
+  }
+}
+
 const folderExists = (path: string) => access(join(path, ".tumcp-manifest.json")).then(() => true, () => false);
 
 /**
@@ -413,31 +430,35 @@ const folderExists = (path: string) => access(join(path, ".tumcp-manifest.json")
  * the others, but an expired session does.
  */
 export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
-  const registry = o.registry ?? (await Registry.load());
+  // Loaded first, so a damaged courses.json stops everything before any download.
+  const loadRegistry = () => (o.registry ? Promise.resolve(o.registry) : Registry.load());
+  await loadRegistry();
   const reports: string[] = [];
   const needDestination: number[] = [];
   for (const [i, courseId] of o.courseIds.entries()) {
-    const known = registry.get(courseId);
-    const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
-    const destination = knownFolder ? known!.destination : o.destination;
-    if (!destination) {
-      needDestination.push(courseId);
-      continue;
-    }
-    const extras = o.extras ?? known?.extras ?? [];
     try {
-      const result = await downloadCourse({
-        courseId,
-        destination,
-        extras,
-        knownFolder,
-        onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
+      // Another call downloading the same course at the same time finishes first; its record is then read here.
+      const report = await withCourseLock(courseId, async () => {
+        const registry = await loadRegistry();
+        const known = registry.get(courseId);
+        const knownFolder = known && (await folderExists(known.folder)) ? known.folder : undefined;
+        const destination = knownFolder ? known!.destination : o.destination;
+        if (!destination) return undefined;
+        const extras = o.extras ?? known?.extras ?? [];
+        const result = await downloadCourse({
+          courseId,
+          destination,
+          extras,
+          knownFolder,
+          onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
+        });
+        await registry.update(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });
+        return formatReport(result);
       });
-      registry.set(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });
-      await registry.save();
-      reports.push(formatReport(result));
+      if (report === undefined) needDestination.push(courseId);
+      else reports.push(report);
     } catch (e) {
-      if (e instanceof NotAuthenticatedError) throw e;
+      if (e instanceof NotAuthenticatedError || e instanceof RegistryDamagedError) throw e;
       reports.push(`## Course ${courseId}\nFailed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }

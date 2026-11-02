@@ -47,7 +47,8 @@ server.registerTool(
   },
   async ({ classification, semester }) => {
     try {
-      return text(JSON.stringify(await listCourses(classification, semester), null, 2));
+      const { courses, notice } = await listCourses(classification, semester);
+      return text((notice ? `Note: ${notice}\n\n` : "") + JSON.stringify(courses, null, 2));
     } catch (e) {
       return errorText(e);
     }
