@@ -7,12 +7,14 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 | Tool | Description |
 | --- | --- |
 | `tumLogin` | Opens Google Chrome on the TUM Shibboleth login page. After you sign in, the Moodle session is saved to `~/.tumcp/session.json`. |
-| `listCourses` | Lists your enrolled Moodle courses. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. |
+| `listCourses` | Lists your enrolled Moodle courses with their semester (as in Moodle's semester filter) and, if downloaded, `downloadedTo`. Optional `classification`: `all` (default), `inprogress`, `past`, `future`. Optional `semester`, e.g. `SoSe 2026`. |
+| `downloadCourse` | Downloads or updates one or more courses (`courseIds`) into `<destination>/<semester>/<course name>/`: files, folders, pages, section texts, labels and announcements, plus optional `extras` (`links`, `assignments`, `forums`). Re-running only adds what's new, never stores a file twice, and never deletes anything. Each course folder is a git repo and every sync is a commit, so files that changed on Moodle are updated in place and their earlier versions stay in the git history. Courses downloaded before are remembered in `~/.tumcp/courses.json`, so updating them needs no `destination` or `extras`. |
 
 ## Skills
 
 | Skill | Description |
 | --- | --- |
+| `tum-download-course` | Guides the agent through `listCourses` and `downloadCourse`: picks the courses (one, a whole semester, or everything downloaded before), asks whether to skip an empty separate exercise course whose exercises are in the lecture course, and, only for new courses, asks where to save them and which extras to include. |
 | `tum-thesis-search` | Finds open thesis topics (Bachelor's, Master's, Guided Research, IDP) across all seven TUM schools. It searches the public API of [thesis.aet.cit.tum.de](https://thesis.aet.cit.tum.de) first, then the websites of every relevant chair, found via each school's chairs overview ([`references/schools.md`](skills/tum-thesis-search/references/schools.md)) or [professoren.tum.de](https://www.professoren.tum.de/en/professors/tum-schools). It needs no login, and the agent reads pages with its own web or shell tools. |
 
 TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is only reachable from the Munich university network or eduVPN, so it isn't searched yet.
@@ -21,6 +23,7 @@ TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is
 
 - Node.js ≥ 20
 - Google Chrome
+- git (`downloadCourse` keeps each course's history in a git repo)
 
 ## Install
 
@@ -56,7 +59,7 @@ Add to `opencode.json`:
 }
 ```
 
-The skill lives in `skills/tum-thesis-search/`. Copy or symlink it into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
+The skills live in `skills/`. Copy or symlink them into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
 
 ### Any other MCP client
 Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`. If the client supports `SKILL.md` skills, point it at `skills/`.
@@ -67,11 +70,34 @@ TUM Moodle has the Moodle mobile web service disabled, so there is no API token.
 
 The Chrome profile lives in `~/.tumcp/chrome-profile`, so while your TUM IdP session is still valid, logging in again needs no typing. Moodle sessions expire after a while; tools then return an error telling the agent to call `tumLogin`.
 
+`downloadCourse` reads the course structure from `core_courseformat_get_state` (AJAX) and fetches pages and files with the session cookie, the same way your browser does. The semester comes from the "Semester" filter of "Meine Kursübersicht" on Moodle's start page. The folders look like this:
+
+```
+<destination>/
+  SoSe 2026/
+    <course name>/            a git repo, one commit per sync
+      README.md               course summary, links to all sections
+      .gitignore              lists files over 100 MB, which are left out of the history
+      .tumcp-manifest.json    what was downloaded, used for updates
+      00 - General/
+        _section.md           section text, labels, activity descriptions and links
+        Slides 1.pdf
+        Slides 2.pdf
+        <folder name>/...
+        <page name>.md
+        Announcements/        one markdown file per discussion
+```
+
+The manifest gives every item a stable key and stores its SHA-1 (which Moodle sends as the file's ETag). Updates use conditional requests, so unchanged files aren't downloaded again, and identical files attached in several places are stored once. `README.md` and `_section.md` are regenerated on every sync, unless you edited them: then they're left alone and the report says so.
+
+Each sync is committed to the course folder's git repo (`Sync 2026-11-02: 3 added, 1 updated`, with the files listed in the message), so `git log` shows what changed and when, and `git show` brings back any earlier version. Only files the tool downloaded or generated in that sync are committed: your own notes in the folder, and your edits to downloaded files, stay out of it. Files over 100 MB are listed in `.gitignore` instead. When one of them changes on Moodle, or a file you edited changes there, the previous version is kept next to it as `<name> (old <date>)`. The commits use the author `tumcp` and ignore your git hooks and signing settings.
+
 ## Development
 
 ```sh
 npm install
 npm run build
+npm test
 npx @modelcontextprotocol/inspector node bin/tumcp.js
 ```
 
