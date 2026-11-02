@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,9 +20,11 @@ interface Manifest {
   courseId: number;
   dirs: Record<string, string>;
   entries: Record<string, Entry>;
+  /** SHA-1 of each regenerated index file (README.md, _section.md) as last written, to notice local edits. */
+  index?: Record<string, string>;
 }
 
-export type Outcome = "added" | "unchanged" | "duplicate" | "changed" | "overwritten";
+export type Outcome = "added" | "unchanged" | "duplicate" | "changed" | "overwritten" | "keptLocalEdits";
 
 /** In-memory content, or an HTTP response whose ETag (on Moodle's pluginfile.php) is the file's SHA-1. */
 export type Payload = Buffer | Response;
@@ -61,6 +63,26 @@ function etagSha1(res: Response): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
+async function isEmptyOrMissing(dir: string): Promise<boolean> {
+  try {
+    return (await readdir(dir)).filter((n) => n !== ".DS_Store").length === 0;
+  } catch {
+    return true;
+  }
+}
+
+/** The folder directly inside `parent` that holds this course's manifest, if any. */
+export async function findCourseFolder(parent: string, courseId: number): Promise<string | undefined> {
+  let names: string[];
+  try {
+    names = (await readdir(parent, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch {
+    return undefined;
+  }
+  for (const name of names) if ((await readManifest(join(parent, name)))?.courseId === courseId) return join(parent, name);
+  return undefined;
+}
+
 async function readManifest(dir: string): Promise<Manifest | null> {
   try {
     return JSON.parse(await readFile(join(dir, MANIFEST_FILE), "utf8")) as Manifest;
@@ -81,6 +103,7 @@ export class CourseStore {
     duplicate: [],
     changed: [],
     overwritten: [],
+    keptLocalEdits: [],
   };
   private readonly claimed: Set<string>;
   private readonly bySha1 = new Map<string, string>();
@@ -96,7 +119,10 @@ export class CourseStore {
     for (const e of entries) if (!e.sameAs) this.bySha1.set(e.sha1, e.path);
   }
 
-  /** Opens the course's folder in `destination`, reusing an earlier download of the same course if there is one. */
+  /**
+   * Opens the course's folder in `destination`, reusing an earlier download of the same course if there is one.
+   * A new folder never goes into an existing folder that isn't empty, so the user's own files are never touched.
+   */
   static async open(
     destination: string,
     courseId: number,
@@ -104,16 +130,16 @@ export class CourseStore {
     mayOverwrite: (path: string) => boolean,
   ): Promise<CourseStore> {
     await mkdir(destination, { recursive: true });
-    let root: string | undefined;
-    for (const d of await readdir(destination, { withFileTypes: true })) {
-      if (d.isDirectory() && (await readManifest(join(destination, d.name)))?.courseId === courseId) {
-        root = join(destination, d.name);
-        break;
-      }
-    }
+    let root = await findCourseFolder(destination, courseId);
     if (!root) {
-      root = join(destination, sanitize(folderName));
-      if (await readManifest(root)) root = join(destination, sanitize(`${folderName} (${courseId})`));
+      const names = [sanitize(folderName), sanitize(`${folderName} (${courseId})`)];
+      for (let i = 2; ; i++) {
+        const candidate = join(destination, names.shift() ?? sanitize(`${folderName} (${courseId}) (${i})`));
+        if (await isEmptyOrMissing(candidate)) {
+          root = candidate;
+          break;
+        }
+      }
     }
     await mkdir(root, { recursive: true });
     return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} }, mayOverwrite);
@@ -154,13 +180,16 @@ export class CourseStore {
         spooled = this.tmpPath();
         hash = await this.spool(payload as Response, spooled);
       }
-      const release = await this.lock(hash);
+      // Also lock the old content's hash: replacing it may move other items that share it.
+      const old = this.manifest.entries[key]?.sha1;
+      const releases: (() => void)[] = [];
+      for (const h of [...new Set([hash, old ?? hash])].sort()) releases.push(await this.lock(h));
       try {
         const result = await this.store(key, dir, fileName, hash, spooled ?? payload);
         if (result.consumed) spooled = undefined;
         return result.path;
       } finally {
-        release();
+        for (const release of releases.reverse()) release();
       }
     } finally {
       if (!Buffer.isBuffer(payload)) await payload.body?.cancel().catch(() => {});
@@ -168,9 +197,32 @@ export class CourseStore {
     }
   }
 
-  /** Writes a file that is regenerated on every sync and not tracked in the manifest (e.g. the course README). */
+  /** Reserves the path of an index file, so no downloaded file takes it. Call before downloading. */
+  reserveIndex(path: string): void {
+    this.claimed.add(path);
+  }
+
+  /**
+   * Writes a file that is regenerated on every sync (e.g. the course README). A file the user edited, or one the
+   * tool didn't write, is left alone and reported instead.
+   */
   async writeIndex(path: string, text: string): Promise<void> {
-    await this.write(path, Buffer.from(text));
+    const index = (this.manifest.index ??= {});
+    const data = Buffer.from(text);
+    const hash = sha1(data);
+    if (await exists(this.abs(path))) {
+      const current = await sha1File(this.abs(path));
+      if (current === hash) {
+        index[path] = hash;
+        return;
+      }
+      if (index[path] !== current) {
+        this.results.keptLocalEdits.push(path);
+        return;
+      }
+    }
+    await this.write(path, data);
+    index[path] = hash;
   }
 
   private async store(
@@ -189,6 +241,7 @@ export class CourseStore {
           this.results.changed.push(entry.path);
           return { path: entry.path, consumed: false };
         }
+        await this.detachSharers(entry.path, entry.sha1);
         await this.write(entry.path, content);
         this.record(key, entry.path, hash);
         this.results.overwritten.push(entry.path);
@@ -204,11 +257,39 @@ export class CourseStore {
       return { path: original, consumed: false };
     }
 
-    const { path, adopted } = entry ? { path: entry.path, adopted: false } : await this.claimFile(dir, fileName, hash);
+    // An item stored as a duplicate never wrote its own path, so the user may have put a file there since.
+    const { path, adopted } =
+      entry && !(await exists(this.abs(entry.path)))
+        ? { path: entry.path, adopted: false }
+        : entry && (await sha1File(this.abs(entry.path))) === hash
+          ? { path: entry.path, adopted: true }
+          : await this.claimFile(dir, fileName, hash);
     if (!adopted) await this.write(path, content);
     this.record(key, path, hash);
     this.results[adopted ? "unchanged" : "added"].push(path);
     return { path, consumed: !adopted };
+  }
+
+  /**
+   * Before the file at `path` gets new content, gives the items that share its old content (stored as duplicates
+   * of it) their own copy: the first one gets the file at its own path, the others point to that copy.
+   */
+  private async detachSharers(path: string, oldHash: string): Promise<void> {
+    const sharers = Object.values(this.manifest.entries).filter((e) => e.sameAs === path);
+    if (this.bySha1.get(oldHash) === path) this.bySha1.delete(oldHash);
+    if (!sharers.length) return;
+    const [first, ...rest] = sharers;
+    const dir = posix.dirname(first.path);
+    const target =
+      (await exists(this.abs(first.path))) ? (await this.claimFile(dir, posix.basename(first.path), oldHash)).path : first.path;
+    if (!(await exists(this.abs(target)))) {
+      await mkdir(join(this.abs(target), ".."), { recursive: true });
+      await copyFile(this.abs(path), this.abs(target));
+    }
+    first.path = target;
+    delete first.sameAs;
+    for (const e of rest) e.sameAs = target;
+    this.bySha1.set(oldHash, target);
   }
 
   /** Serializes work on identical content, so two activities sharing a file can't both store it. */

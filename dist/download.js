@@ -288,6 +288,9 @@ export async function downloadCourse(o) {
             dirs.set(s.id, dir);
             return dir;
         };
+        store.reserveIndex("README.md");
+        for (const s of ordered)
+            store.reserveIndex(posix.join(dirOf(s), "_section.md"));
         const jobs = ordered.flatMap((s) => s.cmlist.map((id) => cms.get(id)).filter((c) => !!c && c.module !== "subsection").map((cm) => ({ s, cm })));
         const blocks = new Map();
         let done = 0;
@@ -336,6 +339,8 @@ export function formatReport(r) {
         lines.push(`Not stored again, identical content already downloaded (${results.duplicate.length}):`, list(results.duplicate));
     if (r.skipped.size)
         lines.push("Not downloaded:", list([...r.skipped].map(([what, n]) => `${what}: ${n}`)));
+    if (results.keptLocalEdits.length)
+        lines.push(`Not regenerated because they were edited locally (${results.keptLocalEdits.length}):`, list(results.keptLocalEdits));
     if (r.errors.length)
         lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
     if (results.changed.length) {
