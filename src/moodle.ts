@@ -120,7 +120,7 @@ interface RawCourse {
 
 const toIso = (unix: number) => (unix ? new Date(unix * 1000).toISOString() : null);
 
-async function enrolledCourses(classification: Classification): Promise<RawCourse[]> {
+async function enrolledCourses(classification: Classification | "hidden"): Promise<RawCourse[]> {
   const { courses } = await call<{ courses: RawCourse[] }>(
     "core_course_get_enrolled_courses_by_timeline_classification",
     { classification, limit: 0, offset: 0, sort: "fullname" },
@@ -129,7 +129,10 @@ async function enrolledCourses(classification: Classification): Promise<RawCours
 }
 
 export async function getCourse(courseId: number): Promise<RawCourse> {
-  const course = (await enrolledCourses("all")).find((c) => c.id === courseId);
+  // "all" leaves out courses the user hid on their dashboard.
+  const course =
+    (await enrolledCourses("all")).find((c) => c.id === courseId) ??
+    (await enrolledCourses("hidden")).find((c) => c.id === courseId);
   if (!course) throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
   return course;
 }
