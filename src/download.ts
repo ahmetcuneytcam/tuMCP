@@ -82,6 +82,9 @@ class Downloader {
     const name = decode(cm.name);
     const description = this.description(cm);
     const block = (title: string, ...body: string[]) => [`### ${title}`, ...body].filter(Boolean).join("\n\n");
+    // A folder or forum with nothing in it has no local folder to link to.
+    const dirBlock = (local: string | undefined, empty: string) =>
+      local ? block(mdLink(name, posix.relative(dir, local) + "/"), description) : block(name, empty, description);
     const notDownloaded = (why: string) => {
       this.skipped.set(why, (this.skipped.get(why) ?? 0) + 1);
       return block(name, `*${why}, not downloaded:* <${cm.url ?? ""}>`, description);
@@ -95,7 +98,7 @@ class Downloader {
         case "resource":
           return block(mdLink(name, posix.relative(dir, await this.resource(cm, dir))), description);
         case "folder":
-          return block(mdLink(name, posix.relative(dir, await this.folder(cm, dir, name)) + "/"), description);
+          return dirBlock(await this.folder(cm, dir, name), "*Empty folder on Moodle.*");
         case "page":
           return block(mdLink(name, posix.relative(dir, await this.page(cm, dir, name))), description);
         case "url":
@@ -109,7 +112,7 @@ class Downloader {
           const firstPage = await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=0`);
           const announcements = /<body[^>]*class="[^"]*\bforumtype-news\b/.test(firstPage);
           if (!announcements && !this.extras.has("forums")) return notDownloaded("Forum");
-          return block(mdLink(name, posix.relative(dir, await this.forum(cm, dir, name, firstPage)) + "/"), description);
+          return dirBlock(await this.forum(cm, dir, name, firstPage), "*No discussions on Moodle yet.*");
         }
         default:
           return notDownloaded(`Unsupported activity type "${cm.module}"`);
@@ -139,7 +142,7 @@ class Downloader {
     return this.file(`resource:${cm.id}`, dir, `/mod/resource/view.php?id=${cm.id}&redirect=1`);
   }
 
-  private async folder(cm: Cm, dir: string, name: string): Promise<string> {
+  private async folder(cm: Cm, dir: string, name: string): Promise<string | undefined> {
     const folderDir = this.store.dir(`folder:${cm.id}`, dir, name);
     const root = parse(await moodlePage(`/mod/folder/view.php?id=${cm.id}`));
     const urls = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_folder/content/']"));
@@ -148,7 +151,7 @@ class Downloader {
       const subdir = posix.join(folderDir, ...segments.slice(0, -1).map((s) => sanitize(s)));
       await this.file(`folder:${cm.id}/${segments.join("/")}`, subdir, url.href);
     }
-    return folderDir;
+    return urls.length ? folderDir : undefined;
   }
 
   private async page(cm: Cm, dir: string, name: string): Promise<string> {
@@ -187,7 +190,7 @@ class Downloader {
     return assignDir;
   }
 
-  private async forum(cm: Cm, dir: string, name: string, firstPage: string): Promise<string> {
+  private async forum(cm: Cm, dir: string, name: string, firstPage: string): Promise<string | undefined> {
     const forumDir = this.store.dir(`forum:${cm.id}`, dir, name);
     const discussions = new Set<string>();
     for (let page = 0; page < MAX_FORUM_PAGES; page++) {
@@ -201,7 +204,7 @@ class Downloader {
       if (discussions.size === before) break;
     }
     await runPool([...discussions], FORUM_CONCURRENCY, (id) => this.discussion(id, forumDir));
-    return forumDir;
+    return discussions.size ? forumDir : undefined;
   }
 
   private async discussion(id: string, forumDir: string) {
@@ -298,7 +301,11 @@ export interface DownloadResult {
 }
 
 export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult> {
-  const [course, state, semesters] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId), getSemesters()]);
+  // All three load in parallel, but getCourse's error ("not among your enrolled courses") is the clearest, so it's awaited first.
+  const others = Promise.all([getCourseState(o.courseId), getSemesters()]);
+  others.catch(() => {});
+  const course = await getCourse(o.courseId);
+  const [state, semesters] = await others;
   const semester = semesterOf(course, semesters);
   const courseName = decode(course.fullname);
 

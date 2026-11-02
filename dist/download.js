@@ -62,6 +62,8 @@ class Downloader {
         const name = decode(cm.name);
         const description = this.description(cm);
         const block = (title, ...body) => [`### ${title}`, ...body].filter(Boolean).join("\n\n");
+        // A folder or forum with nothing in it has no local folder to link to.
+        const dirBlock = (local, empty) => local ? block(mdLink(name, posix.relative(dir, local) + "/"), description) : block(name, empty, description);
         const notDownloaded = (why) => {
             this.skipped.set(why, (this.skipped.get(why) ?? 0) + 1);
             return block(name, `*${why}, not downloaded:* <${cm.url ?? ""}>`, description);
@@ -75,7 +77,7 @@ class Downloader {
                 case "resource":
                     return block(mdLink(name, posix.relative(dir, await this.resource(cm, dir))), description);
                 case "folder":
-                    return block(mdLink(name, posix.relative(dir, await this.folder(cm, dir, name)) + "/"), description);
+                    return dirBlock(await this.folder(cm, dir, name), "*Empty folder on Moodle.*");
                 case "page":
                     return block(mdLink(name, posix.relative(dir, await this.page(cm, dir, name))), description);
                 case "url":
@@ -92,7 +94,7 @@ class Downloader {
                     const announcements = /<body[^>]*class="[^"]*\bforumtype-news\b/.test(firstPage);
                     if (!announcements && !this.extras.has("forums"))
                         return notDownloaded("Forum");
-                    return block(mdLink(name, posix.relative(dir, await this.forum(cm, dir, name, firstPage)) + "/"), description);
+                    return dirBlock(await this.forum(cm, dir, name, firstPage), "*No discussions on Moodle yet.*");
                 }
                 default:
                     return notDownloaded(`Unsupported activity type "${cm.module}"`);
@@ -131,7 +133,7 @@ class Downloader {
             const subdir = posix.join(folderDir, ...segments.slice(0, -1).map((s) => sanitize(s)));
             await this.file(`folder:${cm.id}/${segments.join("/")}`, subdir, url.href);
         }
-        return folderDir;
+        return urls.length ? folderDir : undefined;
     }
     async page(cm, dir, name) {
         const root = parse(await moodlePage(`/mod/page/view.php?id=${cm.id}`));
@@ -182,7 +184,7 @@ class Downloader {
                 break;
         }
         await runPool([...discussions], FORUM_CONCURRENCY, (id) => this.discussion(id, forumDir));
-        return forumDir;
+        return discussions.size ? forumDir : undefined;
     }
     async discussion(id, forumDir) {
         const root = parse(await moodlePage(`/mod/forum/discuss.php?d=${id}`));
@@ -267,7 +269,11 @@ export function orderSections(state) {
     return ordered;
 }
 export async function downloadCourse(o) {
-    const [course, state, semesters] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId), getSemesters()]);
+    // All three load in parallel, but getCourse's error ("not among your enrolled courses") is the clearest, so it's awaited first.
+    const others = Promise.all([getCourseState(o.courseId), getSemesters()]);
+    others.catch(() => { });
+    const course = await getCourse(o.courseId);
+    const [state, semesters] = await others;
     const semester = semesterOf(course, semesters);
     const courseName = decode(course.fullname);
     // <destination>/<semester>/<course>/; a download made before semester folders existed is still found and kept.
