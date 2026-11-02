@@ -64,7 +64,7 @@ export async function moodleFetch(
     const toLogin = next.host === MOODLE_HOST && !isLoggedInUrl(next);
     if (opts.redirect === "manual") {
       // A link activity may itself point at a Moodle login page, so only blame the session if it really expired.
-      if (toLogin) await moodleFetch("/my/");
+      if (toLogin) await (await moodleFetch("/my/")).body?.cancel();
       return new Response(null, { status: res.status, headers: res.headers });
     }
     if (toLogin) throw new NotAuthenticatedError();
