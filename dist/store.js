@@ -92,10 +92,13 @@ export class CourseStore {
     /**
      * Opens the course's folder in `destination`, reusing an earlier download of the same course if there is one.
      * A new folder never goes into an existing folder that isn't empty, so the user's own files are never touched.
+     * `alsoLookIn` lists other folders an earlier download may be in (e.g. from before semester folders existed).
      */
-    static async open(destination, courseId, folderName) {
+    static async open(destination, courseId, folderName, alsoLookIn = []) {
+        let root;
+        for (const dir of [destination, ...alsoLookIn])
+            root ??= await findCourseFolder(dir, courseId);
         await mkdir(destination, { recursive: true });
-        let root = await findCourseFolder(destination, courseId);
         if (!root) {
             const names = [sanitize(folderName), sanitize(`${folderName} (${courseId})`)];
             for (let i = 2;; i++) {

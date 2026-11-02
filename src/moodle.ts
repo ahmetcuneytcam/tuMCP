@@ -1,4 +1,5 @@
 import { getSession, isLoggedInUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { parseSemesters, semesterFromShortname, semesterKey, type SemesterInfo } from "./semester.js";
 
 const SESSION_ERRORS = new Set(["servicerequireslogin", "invalidsesskey", "requireloginerror"]);
 
@@ -132,15 +133,31 @@ export async function getCourse(courseId: number): Promise<RawCourse> {
   return course;
 }
 
-export async function listCourses(classification: Classification = "all") {
-  const courses = await enrolledCourses(classification);
-  return courses.map((c) => ({
-    id: c.id,
-    fullname: c.fullname,
-    shortname: c.shortname,
-    url: c.viewurl,
-    startdate: toIso(c.startdate),
-    enddate: toIso(c.enddate),
-    progress: c.progress ?? null,
-  }));
+/** The semester of each course, as in the "Semester" filter on Moodle's start page. */
+export async function getSemesters(): Promise<SemesterInfo> {
+  return parseSemesters(await moodlePage("/my/"));
+}
+
+export function semesterOf(course: Pick<RawCourse, "id" | "shortname">, semesters: SemesterInfo): string | null {
+  return semesters.byCourse.get(course.id) ?? semesterFromShortname(course.shortname) ?? null;
+}
+
+export async function listCourses(classification: Classification = "all", semester?: string) {
+  const [courses, semesters] = await Promise.all([enrolledCourses(classification), getSemesters()]);
+  const wanted = semester ? semesterKey(semester) : undefined;
+  if (semester && !wanted) {
+    throw new Error(`Unknown semester "${semester}". Use the form "SoSe 2026" or "WiSe 2025/2026". Known: ${semesters.labels.join(", ")}`);
+  }
+  return courses
+    .map((c) => ({
+      id: c.id,
+      fullname: c.fullname,
+      shortname: c.shortname,
+      semester: semesterOf(c, semesters),
+      url: c.viewurl,
+      startdate: toIso(c.startdate),
+      enddate: toIso(c.enddate),
+      progress: c.progress ?? null,
+    }))
+    .filter((c) => !wanted || (c.semester && semesterKey(c.semester) === wanted));
 }

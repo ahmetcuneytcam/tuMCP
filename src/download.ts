@@ -1,8 +1,9 @@
 import { parse, type HTMLElement } from "node-html-parser";
 import TurndownService from "turndown";
-import { posix } from "node:path";
+import { join, posix } from "node:path";
 import { NotAuthenticatedError } from "./auth.js";
-import { getCourse, getCourseState, moodleFetch, moodlePage, type CourseState } from "./moodle.js";
+import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
+import { semesterFolder } from "./semester.js";
 import { CourseStore, sanitize } from "./store.js";
 
 export const EXTRAS = ["links", "assignments", "forums"] as const;
@@ -287,10 +288,13 @@ export interface DownloadResult {
 }
 
 export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult> {
-  const [course, state] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId)]);
+  const [course, state, semesters] = await Promise.all([getCourse(o.courseId), getCourseState(o.courseId), getSemesters()]);
+  const semester = semesterOf(course, semesters);
   const courseName = decode(course.fullname);
 
-  const store = await CourseStore.open(o.destination, o.courseId, courseName);
+  // <destination>/<semester>/<course>/; a download made before semester folders existed is still found and kept.
+  const parent = join(o.destination, semester ? semesterFolder(semester) : "Other semesters");
+  const store = await CourseStore.open(parent, o.courseId, courseName, [o.destination]);
   const downloader = new Downloader(store, new Set(o.extras));
 
   try {
@@ -345,7 +349,7 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
     const skipped = [...downloader.skipped].map(([what, n]) => `- ${what}: ${n}`);
     const readme = [
       `# ${courseName}`,
-      `Moodle: <${course.viewurl}>  \nLast synced: ${new Date().toISOString()}`,
+      `Moodle: <${course.viewurl}>  \n${semester ? `Semester: ${semester}  \n` : ""}Last synced: ${new Date().toISOString()}`,
       toMarkdown(course.summary),
       `## Sections\n\n${sectionLinks.join("\n")}`,
       skipped.length ? `## Not downloaded\n\n${skipped.join("\n")}` : "",

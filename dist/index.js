@@ -22,16 +22,20 @@ server.registerTool("tumLogin", {
     }
 });
 server.registerTool("listCourses", {
-    description: "List the TUM Moodle courses the user is enrolled in.",
+    description: "List the TUM Moodle courses the user is enrolled in, each with its semester as Moodle shows it (e.g. \"SoSe 2026\", \"WiSe 2025/2026\").",
     inputSchema: {
         classification: z
             .enum(["all", "inprogress", "past", "future"])
             .default("all")
             .describe("Which courses to return, based on course start/end dates"),
+        semester: z
+            .string()
+            .optional()
+            .describe("Only courses of this semester, e.g. \"SoSe 2026\" or \"WiSe 2025/2026\" (short forms like \"S26\", \"W25/26\" work too)"),
     },
-}, async ({ classification }) => {
+}, async ({ classification, semester }) => {
     try {
-        return text(JSON.stringify(await listCourses(classification), null, 2));
+        return text(JSON.stringify(await listCourses(classification, semester), null, 2));
     }
     catch (e) {
         return errorText(e);
