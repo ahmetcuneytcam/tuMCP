@@ -98,7 +98,6 @@ export class CourseStore {
         let root;
         for (const dir of [destination, ...alsoLookIn])
             root ??= await findCourseFolder(dir, courseId);
-        await mkdir(destination, { recursive: true });
         if (!root) {
             const names = [sanitize(folderName), sanitize(`${folderName} (${courseId})`)];
             for (let i = 2;; i++) {

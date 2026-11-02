@@ -107,3 +107,12 @@ test("a file that changed on Moodle is updated and the old version is kept", asy
   const olds = (await readdir(join(store.root, "s1"))).filter((n) => n.startsWith("sheet (old "));
   assert.equal(olds.length, 2, "a second change on the same day gets its own backup");
 });
+
+test("an earlier download elsewhere is reused without creating the new folder", async () => {
+  const dest = await tmp();
+  const first = await CourseStore.open(dest, 42, "Course");
+  await first.save();
+  const again = await CourseStore.open(join(dest, "SoSe 2026"), 42, "Course", [dest]);
+  assert.equal(again.root, first.root);
+  assert.deepEqual(await readdir(dest), ["Course"]);
+});
