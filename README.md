@@ -1,6 +1,141 @@
 # tuMCP
 
-An MCP server that gives coding agents tools for TUM services. It works with Claude Code, Codex, Antigravity CLI, OpenCode and any other MCP client. It covers **TUM Moodle**, the **TUMonline calendar** and **TUM-Live lecture recordings** (MCP tools), and **thesis topic search** (a skill).
+Your TUM Moodle courses, TUMonline calendar and TUM-Live lecture recordings, inside your AI agent. tuMCP is an MCP server (plus a few skills) for Claude Code, Codex, Cursor, VS Code, Claude Desktop, Antigravity, Gemini CLI, OpenCode and any other MCP client.
+
+[![npm](https://img.shields.io/npm/v/tumcp)](https://www.npmjs.com/package/tumcp)
+[![CI](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml)
+
+## Install
+
+You need [Node.js](https://nodejs.org) 20 or newer and [Google Chrome](https://www.google.com/chrome/) (for the TUM login). Nothing else to download: your agent starts tuMCP with `npx -y tumcp`.
+
+**Easiest:** paste this into your agent and let it do the setup:
+
+```text
+Install the tuMCP MCP server for me. It is the npm package "tumcp", a stdio server started with
+"npx -y tumcp", named "tum". Instructions for each client: https://github.com/ahmetcuneytcam/tuMCP#install
+```
+
+Or pick your client:
+
+<details>
+<summary><b>Claude Code</b></summary>
+
+As a plugin, with the skills included:
+
+```sh
+claude plugin marketplace add ahmetcuneytcam/tuMCP
+claude plugin install tumcp@tumcp
+```
+
+Only the MCP server: `claude mcp add --scope user tum -- npx -y tumcp`
+</details>
+
+<details>
+<summary><b>Codex</b></summary>
+
+As a plugin, with the skills included:
+
+```sh
+codex plugin marketplace add ahmetcuneytcam/tuMCP
+codex plugin add tumcp@tumcp
+```
+
+Only the MCP server: `codex mcp add tum -- npx -y tumcp`
+</details>
+
+<details>
+<summary><b>Cursor</b></summary>
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tum&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInR1bWNwIl19)
+
+Or add this to `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>VS Code (GitHub Copilot)</b></summary>
+
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_tuMCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=tum&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22tumcp%22%5D%7D)
+
+Or run:
+
+```sh
+code --add-mcp '{"name":"tum","type":"stdio","command":"npx","args":["-y","tumcp"]}'
+```
+</details>
+
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+Open Settings → Developer → Edit Config (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows), add this, then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>Antigravity CLI</b></summary>
+
+```sh
+agy mcp add tum -- npx -y tumcp
+```
+
+To install it as a plugin with the skills, see [Install from source](#install-from-source).
+</details>
+
+<details>
+<summary><b>Gemini CLI</b></summary>
+
+Add this to `~/.gemini/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>OpenCode</b></summary>
+
+Add this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "tum": { "type": "local", "command": ["npx", "-y", "tumcp"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>Any other MCP client</b></summary>
+
+Add a stdio server named `tum` with command `npx` and arguments `-y tumcp`. On Windows, if the client can't find `npx`, use command `cmd` with arguments `/c npx -y tumcp`.
+</details>
+
+**Skills.** The Claude Code and Codex plugins include them. For any other agent, install them with `npx skills add ahmetcuneytcam/tuMCP -g` (works for OpenCode, Cursor, Gemini CLI, Antigravity and [many more](https://github.com/vercel-labs/skills)).
+
+**Then try:** *"Log me in to TUM Moodle and list my courses."* A Chrome window opens for the TUM login, and your agent takes it from there.
+
+Optional: git (for `downloadCourse`, which keeps each course's history) and ffmpeg (only for `downloadLecture` with `fromStream`, e.g. `brew install ffmpeg`).
 
 ## Tools
 
@@ -25,51 +160,14 @@ An MCP server that gives coding agents tools for TUM services. It works with Cla
 
 TODO: myTUM Schwarzes Brett (`portal.mytum.de/schwarzesbrett/diplomarbeiten`) is only reachable from the Munich university network or eduVPN, so it isn't searched yet.
 
-## Requirements
-
-- Node.js ≥ 20
-- Google Chrome
-- git (`downloadCourse` keeps each course's history in a git repo)
-- ffmpeg, only for `downloadLecture` with `fromStream` (`brew install ffmpeg`)
-
-## Install
+## Install from source
 
 Clone the repo. Every client runs the same launcher, `node /path/to/tuMCP/bin/tumcp.js`. On first start it installs the runtime dependencies (`npm ci --omit=dev`). `dist/` is committed, so there is no build step.
 
-### Claude Code
-```sh
-claude plugin marketplace add ahmetcuneytcam/tuMCP
-claude plugin install tumcp@tumcp
-```
-Or for local development: `claude --plugin-dir /path/to/tuMCP`. Manifests: `.claude-plugin/` + `.mcp.json`.
-
-### Codex
-```sh
-codex plugin marketplace add ahmetcuneytcam/tuMCP   # or a local path
-codex plugin add tumcp@tumcp
-```
-Manifests: `.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json` + `.codex-mcp.json`.
-
-### Antigravity CLI (`agy`)
-```sh
-agy plugin install /path/to/tuMCP
-```
-Manifests: `.antigravity-plugin/plugin.json` + `mcp_config.json`. Without the plugin: `agy mcp add tum node /path/to/tuMCP/bin/tumcp.js`.
-
-### OpenCode
-Add to `opencode.json`:
-```json
-{
-  "mcp": {
-    "tum": { "type": "local", "command": ["node", "/path/to/tuMCP/bin/tumcp.js"] }
-  }
-}
-```
-
-The skills live in `skills/`. Copy or symlink them into OpenCode's skills directory (e.g. `~/.config/opencode/skills/`).
-
-### Any other MCP client
-Use a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`. If the client supports `SKILL.md` skills, point it at `skills/`.
+- **Claude Code:** `claude --plugin-dir /path/to/tuMCP`. Manifests: `.claude-plugin/` + `.mcp.json`.
+- **Codex:** `codex plugin marketplace add /path/to/tuMCP`, then `codex plugin add tumcp@tumcp`. Manifests: `.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json` + `.codex-mcp.json`.
+- **Antigravity CLI:** `agy plugin install /path/to/tuMCP` (with the skills). Manifests: `.antigravity-plugin/plugin.json` + `mcp_config.json`.
+- **Any other client:** a stdio server with command `node` and args `["/path/to/tuMCP/bin/tumcp.js"]`. If the client supports `SKILL.md` skills, point it at `skills/`.
 
 ## How it works
 
@@ -125,7 +223,12 @@ Files are written as `<name>.part` and renamed when complete, so a file with the
 npm install
 npm run build
 npm test
+npm run smoke   # packs the package and starts it with npx, like a new user's client
 npx @modelcontextprotocol/inspector node bin/tumcp.js
 ```
 
-When releasing, keep `version` in sync across `package.json`, `src/index.ts`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.antigravity-plugin/plugin.json`.
+Commit `dist/` together with your `src/` changes; CI checks that they match.
+
+### Releasing
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please) and need [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `feat!:` …). After every merge to the default branch, release-please opens or updates a release PR that bumps the version in `package.json` and the plugin manifests and writes `CHANGELOG.md`. While the version is below 1.0, `feat` bumps the minor version and `fix` the patch version. Merging the release PR tags the release, and CI publishes it to npm (trusted publishing with provenance, no token).
