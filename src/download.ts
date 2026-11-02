@@ -3,7 +3,7 @@ import TurndownService from "turndown";
 import { access } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { MOODLE_URL, NotAuthenticatedError } from "./auth.js";
-import { getCourse, getCourseState, getSemesters, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
+import { CourseLookup, getCourseState, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
 import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
 import { CourseStore, sanitize } from "./store.js";
@@ -17,6 +17,8 @@ export interface DownloadOptions {
   extras: Extra[];
   /** The course folder of an earlier download, if known, so it is updated in place. */
   knownFolder?: string;
+  /** Shared by the courses of a batch, so the course list and semesters are loaded once. */
+  lookup?: CourseLookup;
   onProgress?: (done: number, total: number, message: string) => void;
 }
 
@@ -362,10 +364,11 @@ export interface DownloadResult {
 }
 
 export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult> {
-  // All three load in parallel, but getCourse's error ("not among your enrolled courses") is the clearest, so it's awaited first.
-  const others = Promise.all([getCourseState(o.courseId), getSemesters()]);
+  // All three load in parallel, but the course lookup's error ("not among your enrolled courses") is the clearest, so it's awaited first.
+  const lookup = o.lookup ?? new CourseLookup();
+  const others = Promise.all([getCourseState(o.courseId), lookup.semesters()]);
   others.catch(() => {});
-  const course = await getCourse(o.courseId);
+  const course = await lookup.course(o.courseId);
   const [state, semesters] = await others;
   const semester = semesterOf(course, semesters);
   const courseName = decode(course.fullname);
@@ -486,6 +489,7 @@ export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
   // Loaded first, so a damaged courses.json stops everything before any download.
   const loadRegistry = () => (o.registry ? Promise.resolve(o.registry) : Registry.load());
   await loadRegistry();
+  const lookup = new CourseLookup();
   const reports: string[] = [];
   const needDestination: number[] = [];
   for (const [i, courseId] of o.courseIds.entries()) {
@@ -503,6 +507,7 @@ export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
           destination,
           extras,
           knownFolder,
+          lookup,
           onProgress: (done, total, message) => o.onProgress?.(i + done / total, o.courseIds.length, message),
         });
         await registry.update(courseId, { name: result.name, destination, folder: result.folder, extras, lastSynced: new Date().toISOString() });

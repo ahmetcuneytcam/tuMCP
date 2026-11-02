@@ -128,13 +128,28 @@ async function enrolledCourses(classification: Classification | "hidden"): Promi
   return courses;
 }
 
-export async function getCourse(courseId: number): Promise<RawCourse> {
-  // "all" leaves out courses the user hid on their dashboard.
-  const course =
-    (await enrolledCourses("all")).find((c) => c.id === courseId) ??
-    (await enrolledCourses("hidden")).find((c) => c.id === courseId);
-  if (!course) throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
-  return course;
+/** Calls `load` once and reuses its result; after a failure the next call tries again. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let result: Promise<T> | undefined;
+  return () =>
+    (result ??= load().catch((e) => {
+      result = undefined;
+      throw e;
+    }));
+}
+
+/** Finds enrolled courses and their semesters, loading each list from Moodle at most once (e.g. for a batch). */
+export class CourseLookup {
+  private readonly all = once(() => enrolledCourses("all"));
+  private readonly hidden = once(() => enrolledCourses("hidden"));
+  readonly semesters = once(getSemesters);
+
+  async course(courseId: number): Promise<RawCourse> {
+    // "all" leaves out courses the user hid on their dashboard.
+    const course = (await this.all()).find((c) => c.id === courseId) ?? (await this.hidden()).find((c) => c.id === courseId);
+    if (!course) throw new Error(`Course ${courseId} is not among your enrolled courses. Use listCourses to find the id.`);
+    return course;
+  }
 }
 
 /** The semester of each course, as in the "Semester" filter on Moodle's start page. */
