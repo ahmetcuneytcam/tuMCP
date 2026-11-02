@@ -29,6 +29,8 @@ const CONCURRENCY = 4;
 const MAX_FORUM_PAGES = 50;
 /** Discussions loaded at once per forum, on top of the activity downloads already running. */
 const FORUM_CONCURRENCY = 2;
+/** Files loaded at once per folder or assignment, on top of the activity downloads already running. */
+const FILE_CONCURRENCY = 2;
 
 const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
 turndown.remove(["script", "style"]);
@@ -148,11 +150,11 @@ class Downloader {
     const folderDir = this.store.dir(`folder:${cm.id}`, dir, name);
     const root = parse(await moodlePage(`/mod/folder/view.php?id=${cm.id}`));
     const urls = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_folder/content/']"));
-    for (const url of urls) {
+    await runPool(urls, FILE_CONCURRENCY, async (url) => {
       const segments = url.pathname.split("/mod_folder/content/")[1].split("/").slice(1).map(decodeURIComponent);
       const subdir = posix.join(folderDir, ...segments.slice(0, -1).map((s) => sanitize(s)));
       await this.file(`folder:${cm.id}/${segments.join("/")}`, subdir, url.href);
-    }
+    });
     return urls.length ? folderDir : undefined;
   }
 
@@ -186,9 +188,8 @@ class Downloader {
     const md = [`# ${name}`, dates, intro, `Source: <${cm.url}>`].filter(Boolean).join("\n\n") + "\n";
     await this.store.put(`assign:${cm.id}`, assignDir, "description.md", Buffer.from(md));
 
-    for (const url of uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_assign/introattachment/']"))) {
-      await this.file(`assign:${cm.id}/${fileNameOf(url)}`, assignDir, url.href);
-    }
+    const attachments = uniqueLinks(root.querySelectorAll("#region-main a[href*='/mod_assign/introattachment/']"));
+    await runPool(attachments, FILE_CONCURRENCY, (url) => this.file(`assign:${cm.id}/${fileNameOf(url)}`, assignDir, url.href).then(() => {}));
     return assignDir;
   }
 
