@@ -104,9 +104,13 @@ class Downloader {
         case "assign":
           if (!this.extras.has("assignments")) return notDownloaded("Assignment");
           return block(mdLink(name, posix.relative(dir, await this.assignment(cm, dir, name)) + "/"), description);
-        case "forum":
-          if (!this.extras.has("forums")) return notDownloaded("Forum");
-          return block(mdLink(name, posix.relative(dir, await this.forum(cm, dir, name)) + "/"), description);
+        case "forum": {
+          // The announcements forum is always included; other forums only with the "forums" extra.
+          const firstPage = await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=0`);
+          const announcements = /<body[^>]*class="[^"]*\bforumtype-news\b/.test(firstPage);
+          if (!announcements && !this.extras.has("forums")) return notDownloaded("Forum");
+          return block(mdLink(name, posix.relative(dir, await this.forum(cm, dir, name, firstPage)) + "/"), description);
+        }
         default:
           return notDownloaded(`Unsupported activity type "${cm.module}"`);
       }
@@ -183,11 +187,11 @@ class Downloader {
     return assignDir;
   }
 
-  private async forum(cm: Cm, dir: string, name: string): Promise<string> {
+  private async forum(cm: Cm, dir: string, name: string, firstPage: string): Promise<string> {
     const forumDir = this.store.dir(`forum:${cm.id}`, dir, name);
     const discussions = new Set<string>();
     for (let page = 0; page < MAX_FORUM_PAGES; page++) {
-      const root = parse(await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=${page}`));
+      const root = parse(page === 0 ? firstPage : await moodlePage(`/mod/forum/view.php?id=${cm.id}&p=${page}`));
       const before = discussions.size;
       // Only the forum's own list: side blocks such as "Latest announcements" link to other forums' discussions.
       for (const a of root.querySelectorAll("#region-main a[href*='discuss.php?d=']")) {
