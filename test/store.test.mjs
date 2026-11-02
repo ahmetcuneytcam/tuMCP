@@ -89,7 +89,7 @@ test("a user's file at a duplicate's reserved path is not overwritten", async ()
   assert.equal(await read(store, path), "v2");
 });
 
-test("a file that changed on Moodle is updated and the old version is kept", async () => {
+test("a file that changed on Moodle is replaced in place (git keeps the old version)", async () => {
   const dest = await tmp();
   let store = await open(dest);
   await store.put("a", "s1", "sheet.pdf", Buffer.from("v1"));
@@ -98,14 +98,26 @@ test("a file that changed on Moodle is updated and the old version is kept", asy
   store = await open(dest);
   await store.put("a", "s1", "sheet.pdf", Buffer.from("v2"));
   assert.equal(await read(store, "s1/sheet.pdf"), "v2");
+  assert.deepEqual(await readdir(join(store.root, "s1")), ["sheet.pdf"]);
+  assert.deepEqual(store.results.updated, ["s1/sheet.pdf"]);
+});
+
+test("a file too large for the history keeps its old version as a copy", async () => {
+  const dest = await tmp();
+  let store = await CourseStore.open(dest, 42, "Course", [], 1);
+  await store.put("a", "s1", "sheet.pdf", Buffer.from("v1"));
+  await store.save();
+
+  store = await CourseStore.open(dest, 42, "Course", [], 1);
+  await store.put("a", "s1", "sheet.pdf", Buffer.from("v2"));
+  assert.equal(await read(store, "s1/sheet.pdf"), "v2");
   const old = (await readdir(join(store.root, "s1"))).find((n) => n.startsWith("sheet (old "));
   assert.match(old, /^sheet \(old \d{4}-\d{2}-\d{2}\)\.pdf$/);
   assert.equal(await read(store, `s1/${old}`), "v1");
-  assert.equal(store.results.updated.length, 1);
 
   await store.put("a", "s1", "sheet.pdf", Buffer.from("v3"));
   const olds = (await readdir(join(store.root, "s1"))).filter((n) => n.startsWith("sheet (old "));
-  assert.equal(olds.length, 2, "a second change on the same day gets its own backup");
+  assert.equal(olds.length, 2, "a second change on the same day gets its own copy");
 });
 
 test("an earlier download elsewhere is reused without creating the new folder", async () => {

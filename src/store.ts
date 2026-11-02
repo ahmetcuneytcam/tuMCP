@@ -6,7 +6,10 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 
-const MANIFEST_FILE = ".tumcp-manifest.json";
+export const MANIFEST_FILE = ".tumcp-manifest.json";
+
+/** Files over this size (100 MB) are left out of the course's git history. */
+export const TRACK_LIMIT = 100 * 1024 * 1024;
 
 interface Entry {
   /** Where this item lives, relative to the course folder. */
@@ -105,12 +108,17 @@ export class CourseStore {
     keptLocalEdits: [],
   };
   private readonly claimed: Set<string>;
+  /** Files written in this sync (relative paths), to commit. */
+  private readonly written = new Set<string>();
   private readonly bySha1 = new Map<string, string>();
   private readonly locks = new Map<string, Promise<void>>();
 
   private constructor(
     readonly root: string,
     private readonly manifest: Manifest,
+    /** Whether the folder already held a download of this course. */
+    readonly existedBefore: boolean,
+    private readonly trackLimit: number,
   ) {
     const entries = Object.values(manifest.entries);
     this.claimed = new Set([...entries.map((e) => e.path), ...Object.values(manifest.dirs)]);
@@ -121,12 +129,14 @@ export class CourseStore {
    * Opens the course's folder in `destination`, reusing an earlier download of the same course if there is one.
    * A new folder never goes into an existing folder that isn't empty, so the user's own files are never touched.
    * `alsoLookIn` lists other folders an earlier download may be in (e.g. from before semester folders existed).
+   * `trackLimit` is the size above which git doesn't keep a file's history, so its old version is kept as a copy.
    */
   static async open(
     destination: string,
     courseId: number,
     folderName: string,
     alsoLookIn: string[] = [],
+    trackLimit = TRACK_LIMIT,
   ): Promise<CourseStore> {
     let root: string | undefined;
     for (const dir of [destination, ...alsoLookIn]) root ??= await findCourseFolder(dir, courseId);
@@ -141,11 +151,23 @@ export class CourseStore {
       }
     }
     await mkdir(root, { recursive: true });
-    return new CourseStore(root, (await readManifest(root)) ?? { courseId, dirs: {}, entries: {} });
+    const manifest = await readManifest(root);
+    return new CourseStore(root, manifest ?? { courseId, dirs: {}, entries: {} }, manifest !== null, trackLimit);
   }
 
   async save(): Promise<void> {
     await this.write(MANIFEST_FILE, Buffer.from(JSON.stringify(this.manifest, null, 2)));
+  }
+
+  /** Every file the tool keeps in the folder: downloaded files (not duplicates, which aren't written) and index files. */
+  trackedPaths(): string[] {
+    const files = Object.values(this.manifest.entries).filter((e) => !e.sameAs).map((e) => e.path);
+    return [...new Set([...files, ...Object.keys(this.manifest.index ?? {})])];
+  }
+
+  /** The files written in this sync. */
+  writtenPaths(): string[] {
+    return [...this.written];
   }
 
   /** A stable directory for `key`: once assigned, it keeps its name even if the item is renamed on Moodle. */
@@ -236,12 +258,14 @@ export class CourseStore {
     if (entry && (await exists(this.abs(entry.sameAs ?? entry.path)))) {
       if (entry.sha1 === hash) return { path: this.unchanged(key), consumed: false };
       if (!entry.sameAs) {
-        // Changed on Moodle: keep the old version next to it under a new name, then store the new one.
+        // Changed on Moodle: replace it; git keeps the old version. Git doesn't have it if the file was too large,
+        // or if the user edited it, so then it's kept next to the new one under a new name.
         await this.detachSharers(entry.path, entry.sha1);
-        const backup = await this.keepOldVersion(entry.path);
+        const why = await this.notInHistory(entry);
+        const backup = why && (await this.keepOldVersion(entry.path));
         await this.write(entry.path, content);
         this.record(key, entry.path, hash);
-        this.results.updated.push(`${entry.path} (old version kept as ${posix.basename(backup)})`);
+        this.results.updated.push(backup ? `${entry.path} (old version kept as ${posix.basename(backup)}, ${why})` : entry.path);
         return { path: entry.path, consumed: true };
       }
     }
@@ -261,7 +285,8 @@ export class CourseStore {
         : entry && (await sha1File(this.abs(entry.path))) === hash
           ? { path: entry.path, adopted: true }
           : await this.claimFile(dir, fileName, hash);
-    if (!adopted) await this.write(path, content);
+    if (adopted) this.written.add(path);
+    else await this.write(path, content);
     this.record(key, path, hash);
     this.results[adopted ? "unchanged" : "added"].push(path);
     return { path, consumed: !adopted };
@@ -282,11 +307,20 @@ export class CourseStore {
     if (!(await exists(this.abs(target)))) {
       await mkdir(join(this.abs(target), ".."), { recursive: true });
       await copyFile(this.abs(path), this.abs(target));
+      this.written.add(target);
     }
     first.path = target;
     delete first.sameAs;
     for (const e of rest) e.sameAs = target;
     this.bySha1.set(oldHash, target);
+  }
+
+  /** Why the stored file's current content isn't in the git history, if it isn't. */
+  private async notInHistory(entry: Entry): Promise<string | undefined> {
+    const file = this.abs(entry.path);
+    if ((await stat(file)).size > this.trackLimit) return "too large for the history";
+    if ((await sha1File(file)) !== entry.sha1) return "it had local changes";
+    return undefined;
   }
 
   /** Renames the file at `path` to `<name> (old <date>).<ext>` in the same folder and returns the new path. */
@@ -379,6 +413,7 @@ export class CourseStore {
   /** `content` is in-memory data, a response to stream, or the path of an already spooled temp file. */
   private async write(path: string, content: Payload | string): Promise<void> {
     const target = this.abs(path);
+    if (path !== MANIFEST_FILE) this.written.add(path);
     await mkdir(join(target, ".."), { recursive: true });
     if (typeof content === "string") return rename(content, target);
     const tmp = this.tmpPath();

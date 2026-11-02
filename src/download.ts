@@ -6,6 +6,7 @@ import { MOODLE_URL, NotAuthenticatedError } from "./auth.js";
 import { CourseLookup, getCourseState, moodleFetch, moodlePage, semesterOf, type CourseState } from "./moodle.js";
 import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
+import { commitSync, ensureGit } from "./git.js";
 import { CourseStore, sanitize } from "./store.js";
 
 export const EXTRAS = ["links", "assignments", "forums"] as const;
@@ -360,6 +361,8 @@ export interface DownloadResult {
   name: string;
   folder: string;
   store: CourseStore;
+  /** Whether the sync made a commit in the course's history (false when nothing changed). */
+  committed: boolean;
   skipped: Map<string, number>;
   errors: string[];
 }
@@ -379,6 +382,8 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
   const store = await CourseStore.open(parent, o.courseId, courseName, [o.destination, ...(o.knownFolder ? [dirname(o.knownFolder)] : [])]);
   const downloader = new Downloader(store, new Set(o.extras));
 
+  let completed = false;
+  let committed = false;
   try {
     downloader.indexCoursePage(await moodlePage(`/course/view.php?id=${o.courseId}`));
     // Courses that show one section per page only render the current one on the main page.
@@ -423,17 +428,42 @@ export async function downloadCourse(o: DownloadOptions): Promise<DownloadResult
     const skipped = [...downloader.skipped].map(([what, n]) => `- ${what}: ${n}`);
     const readme = [
       `# ${courseName}`,
-      `Moodle: <${course.viewurl}>  \n${semester ? `Semester: ${semester}  \n` : ""}Last synced: ${new Date().toISOString()}`,
+      // No sync date here: README would change on every sync, and the git log has the dates.
+      `Moodle: <${course.viewurl}>${semester ? `  \nSemester: ${semester}` : ""}`,
       toMarkdown(course.summary),
       `## Sections\n\n${indexes.links.join("\n")}`,
       skipped.length ? `## Not downloaded\n\n${skipped.join("\n")}` : "",
     ];
     await store.writeIndex("README.md", readme.filter(Boolean).join("\n\n") + "\n");
+    completed = true;
   } finally {
     await store.save();
+    // Also after a failed download, so the files it did write are in the history.
+    try {
+      committed = await commitSync(store.root, {
+        tracked: store.trackedPaths(),
+        written: store.writtenPaths(),
+        message: (first) => commitMessage(store, first, completed),
+      });
+    } catch (e) {
+      if (completed) throw new Error(`The course was downloaded, but saving its history failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
-  return { courseId: o.courseId, name: courseName, folder: store.root, store, skipped: downloader.skipped, errors: downloader.errors };
+  return { courseId: o.courseId, name: courseName, folder: store.root, store, committed, skipped: downloader.skipped, errors: downloader.errors };
+}
+
+function commitMessage(store: CourseStore, first: boolean, completed: boolean): string {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const { added, updated } = store.results;
+  const incomplete = completed ? "" : " (incomplete, the download stopped early)";
+  if (first) return `${store.existedBefore ? "Start history" : "First download"} ${date}${incomplete}`;
+  const counts = [added.length && `${added.length} added`, updated.length && `${updated.length} updated`].filter(Boolean).join(", ");
+  const list = (title: string, items: string[]) => (items.length ? `${title}:\n${items.map((i) => `- ${i}`).join("\n")}` : "");
+  return [`Sync ${date}: ${counts || "section notes changed"}${incomplete}`, list("Added", added), list("Updated", updated)]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function formatReport(r: DownloadResult): string {
@@ -442,13 +472,16 @@ export function formatReport(r: DownloadResult): string {
     items.slice(0, max).map((i) => `  - ${i}`).join("\n") + (items.length > max ? `\n  - … and ${items.length - max} more` : "");
   const lines = [`## ${r.name} (${r.courseId})`, `Course folder: ${r.folder}`];
   if (results.added.length) lines.push(`Added (${results.added.length}):`, list(results.added));
-  if (results.updated.length) lines.push(`Updated to the newer Moodle version (${results.updated.length}):`, list(results.updated));
+  if (results.updated.length) {
+    lines.push(`Updated to the newer Moodle version, earlier version in the git history (${results.updated.length}):`, list(results.updated));
+  }
   lines.push(`Unchanged: ${results.unchanged.length}`);
   if (results.duplicate.length) lines.push(`Not stored again, identical content already downloaded (${results.duplicate.length}):`, list(results.duplicate));
   if (r.skipped.size) lines.push("Not downloaded:", list([...r.skipped].map(([what, n]) => `${what}: ${n}`)));
   if (results.keptLocalEdits.length)
     lines.push(`Not regenerated because they were edited locally (${results.keptLocalEdits.length}):`, list(results.keptLocalEdits));
   if (r.errors.length) lines.push(`Errors (${r.errors.length}):`, list(r.errors, 100));
+  lines.push(r.committed ? "History: this sync is saved as a new git commit." : "History: nothing changed, no new git commit.");
   return lines.join("\n");
 }
 
@@ -489,6 +522,7 @@ const folderExists = (path: string) => access(join(path, ".tumcp-manifest.json")
 export async function downloadCourses(o: DownloadManyOptions): Promise<string> {
   // Loaded first, so a damaged courses.json stops everything before any download.
   const loadRegistry = () => (o.registry ? Promise.resolve(o.registry) : Registry.load());
+  await ensureGit();
   await loadRegistry();
   const lookup = new CourseLookup();
   const reports: string[] = [];
