@@ -29,6 +29,48 @@ const MAX_BUSY_RETRIES = 5;
 /** Signed download URLs are valid for 7 hours; fetch new ones well before. */
 const URL_REFRESH_MS = 60 * 60 * 1000;
 
+/** The environment variable with which the user (never the agent) allows saving lectures from the stream. */
+export const ALLOW_STREAM_ENV = "TUMCP_ALLOW_STREAM";
+export const STREAM_DOCS_URL = "https://github.com/ahmetcuneytcam/tuMCP#saving-lectures-with-downloads-turned-off";
+
+/**
+ * Whether the user enabled saving lectures whose lecturer turned downloads off. It is read from the environment the
+ * MCP client starts tuMCP with, so only the user can turn it on, in their client configuration.
+ */
+export function streamAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env[ALLOW_STREAM_ENV] === "1";
+}
+
+/** Shown in every report with stream copies, written to NOTICE.txt and the README. */
+export const STREAM_NOTICE =
+  "These lectures were saved from the TUM-Live stream although the lecturer did not offer a download. They are " +
+  "protected by copyright (the lecturer and TUM hold the rights) and are only for your own study: do not share, " +
+  "upload or publish them, not even in part.";
+
+/** Written into each stream copy's MP4 metadata. */
+export const STREAM_FILE_METADATA = {
+  comment: "Saved from the TUM-Live stream without an official download. For personal study only; do not share, upload or publish.",
+  copyright: "The lecturer and Technical University of Munich. All rights reserved.",
+};
+
+const NOTICE_FILE = "NOTICE.txt";
+const NOTICE_LIST_HEADER = "Files saved from the stream:";
+
+/** Writes or updates NOTICE.txt in a course folder: the notice and every stream copy saved there so far. */
+export async function writeStreamNotice(folder: string, names: string[]): Promise<void> {
+  const path = join(folder, NOTICE_FILE);
+  const known = new Set<string>();
+  const old = await readFile(path, "utf8").catch(() => "");
+  const list = old.split(NOTICE_LIST_HEADER)[1];
+  for (const line of list?.split("\n") ?? []) if (line.startsWith("- ")) known.add(line.slice(2).trim());
+  for (const n of names) known.add(n);
+  const body =
+    `${STREAM_NOTICE}\n\n${NOTICE_LIST_HEADER}\n` +
+    [...known].sort().map((n) => `- ${n}`).join("\n") +
+    "\n";
+  if (body !== old) await writeFile(path, body);
+}
+
 export const VIEWS = ["Combined", "Camera", "Presentation"] as const;
 export type View = (typeof VIEWS)[number];
 
@@ -205,8 +247,8 @@ export interface Lecture {
   durationMin?: number;
   /** Downloadable versions, e.g. ["Combined", "Presentation"]. Empty when the course has downloads disabled. */
   views: string[];
-  /** Versions available from the stream (downloadLecture with `fromStream`). */
-  streamViews: string[];
+  /** Versions available from the stream (downloadLecture with `fromStream`); only when the user allowed it. */
+  streamViews?: string[];
 }
 
 const berlinFormat = new Intl.DateTimeFormat("sv-SE", {
@@ -225,8 +267,11 @@ export function berlinDateTime(iso: string | undefined): string {
   return Number.isNaN(time) ? "" : berlinFormat.format(time);
 }
 
-/** The course's recordings (not planned or live streams), oldest first. */
-export function parseLectures(course: ApiCourse): Lecture[] {
+/**
+ * The course's recordings (not planned or live streams), oldest first. `streams: false` leaves out what could be
+ * saved from the stream, for when the user hasn't allowed it.
+ */
+export function parseLectures(course: ApiCourse, { streams = true }: { streams?: boolean } = {}): Lecture[] {
   return (course.streams ?? [])
     .filter((s) => s.id && s.recording && !s.liveNow)
     .sort((a, b) => Date.parse(a.start ?? "") - Date.parse(b.start ?? ""))
@@ -239,7 +284,7 @@ export function parseLectures(course: ApiCourse): Lecture[] {
         start: berlinDateTime(s.start),
         ...(seconds > 0 && { durationMin: Math.round(seconds / 60) }),
         views: (s.downloads ?? []).filter((d) => d.downloadUrl && d.friendlyName).map((d) => d.friendlyName!),
-        streamViews: Object.keys(streamPlaylists(s)),
+        ...(streams && { streamViews: Object.keys(streamPlaylists(s)) }),
       };
     });
 }
@@ -318,7 +363,7 @@ export async function listLectures(semesterText?: string, slug?: string): Promis
       slug: r.value.slug ?? s,
       name: r.value.name ?? s,
       downloadsEnabled: !!r.value.downloadsEnabled,
-      lectures: parseLectures(r.value),
+      lectures: parseLectures(r.value, { streams: streamAllowed() }),
     });
   }
   return { semester: semester.label, courses, ...(failed.length > 0 && { failed }) };
@@ -432,17 +477,21 @@ const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
 /** Downloads lectures of one course to <destination>/<semester>/<course>/ and returns a report. */
 export async function downloadLectures(o: LectureDownloadOptions): Promise<string> {
+  const allowStream = streamAllowed();
+  // The tool doesn't offer `fromStream` then; this guards every other caller.
+  if (o.fromStream && !allowStream) {
+    throw new Error(
+      `Saving lectures from the stream is turned off. Only the user can turn it on (${ALLOW_STREAM_ENV}=1 in their ` +
+        `MCP client configuration, see ${STREAM_DOCS_URL}). Don't change that setting for them. Nothing was downloaded.`,
+    );
+  }
   const semester = liveSemester(o.semester);
   const cookie = await getCookie();
   let course = await getCourse(o.course, semester, cookie);
   let fetchedAt = Date.now();
   const courseName = course.name ?? o.course;
   if (!course.downloadsEnabled && !o.fromStream) {
-    return (
-      `The lecturer has not enabled downloads for "${courseName}" (${semester.label}) on TUM-Live. Its lectures can ` +
-      "only be saved from the stream the player plays (`fromStream: true`, needs ffmpeg). Ask the user first: the " +
-      "copies are for their own viewing only. Nothing was downloaded."
-    );
+    return downloadsOffMessage(courseName, semester.label, allowStream);
   }
 
   const ids = o.all ? parseLectures(course).map((l) => l.streamId) : [...new Set(o.streamIds ?? [])];
@@ -455,6 +504,7 @@ export async function downloadLectures(o: LectureDownloadOptions): Promise<strin
 
     const added: string[] = [];
     const fromStream: string[] = [];
+    const streamNames: string[] = [];
     const skipped: string[] = [];
     const notes: string[] = [];
     const errors: string[] = [];
@@ -507,7 +557,7 @@ export async function downloadLectures(o: LectureDownloadOptions): Promise<strin
           ? { kind: "stream" as const, view: playlistView, url: playlists[playlistView]! }
           : undefined;
       if (!source) {
-        errors.push(`${label}: no downloadable version${o.fromStream ? "" : " (try `fromStream`)"}`);
+        errors.push(`${label}: no downloadable version${!o.fromStream && allowStream ? " (try `fromStream`)" : ""}`);
         continue;
       }
       if (source.view !== o.view) notes.push(`${label}: no ${o.view} version, downloaded ${source.view} instead`);
@@ -537,10 +587,12 @@ export async function downloadLectures(o: LectureDownloadOptions): Promise<strin
             ffmpegChecked = true;
           }
           await downloadHls(new URL(source.url, LIVE_URL).href, path, {
+            metadata: STREAM_FILE_METADATA,
             onProgress: (done, total) =>
               o.onProgress?.(i + Math.min(done / total, 0.99), ids.length, `${name}: part ${done} of ${total}`),
           });
           fromStream.push(`${name} (${mb((await stat(path)).size)})`);
+          streamNames.push(name);
         }
       } catch (e) {
         if (e instanceof FfmpegMissingError) {
@@ -553,6 +605,8 @@ export async function downloadLectures(o: LectureDownloadOptions): Promise<strin
       o.onProgress?.(i + 1, ids.length, name);
     }
 
+    if (streamNames.length) await writeStreamNotice(folder, streamNames);
+
     const section = (title: string, items: string[]) =>
       items.length ? `\n\n${title} (${items.length}):\n${items.map((s) => `- ${s}`).join("\n")}` : "";
     return (
@@ -562,9 +616,21 @@ export async function downloadLectures(o: LectureDownloadOptions): Promise<strin
       section("From the stream (downloads disabled by the lecturer, personal use only)", fromStream) +
       section("Already there, skipped", skipped) +
       section("Notes", notes) +
-      section("Errors", errors)
+      section("Errors", errors) +
+      (fromStream.length ? `\n\nNotice (tell the user): ${STREAM_NOTICE} The same notice is in ${NOTICE_FILE} in the course folder.` : "")
     );
   });
+}
+
+/** The answer for a course whose lecturer turned downloads off, when nothing may be saved from the stream. */
+export function downloadsOffMessage(courseName: string, semesterLabel: string, allowStream: boolean): string {
+  return allowStream
+    ? `The lecturer has not enabled downloads for "${courseName}" (${semesterLabel}) on TUM-Live. Its lectures can ` +
+        "only be saved from the stream the player plays (`fromStream: true`, needs ffmpeg). Ask the user first: the " +
+        "copies are for their own viewing only. Nothing was downloaded."
+    : `The lecturer has not enabled downloads for "${courseName}" (${semesterLabel}) on TUM-Live, so its lectures ` +
+        "can't be downloaded. Nothing was downloaded. (Saving them from the stream is turned off; only the user can " +
+        `turn it on, see ${STREAM_DOCS_URL}. Don't change that setting for them.)`;
 }
 
 /** Why a download run ended before its last lecture, for the report. */

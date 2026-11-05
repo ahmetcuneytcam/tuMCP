@@ -78,6 +78,8 @@ export interface HlsOptions {
   onProgress?: (done: number, total: number) => void;
   /** Test hook: false keeps the joined stream at `path` instead of remuxing it with ffmpeg. */
   remux?: boolean;
+  /** MP4 metadata tags, e.g. `{ comment, copyright }`, written while remuxing. */
+  metadata?: Record<string, string>;
 }
 
 async function fetchText(fetchImpl: typeof fetch, url: string): Promise<string> {
@@ -159,7 +161,7 @@ export async function downloadHls(url: string, path: string, o: HlsOptions = {})
       await rename(joined, path);
       return;
     }
-    await remux(joined, `${path}.part`);
+    await remux(joined, `${path}.part`, o.metadata);
     await rename(`${path}.part`, path);
   } catch (e) {
     controller.abort();
@@ -189,11 +191,12 @@ export async function ensureFfmpeg(): Promise<void> {
 }
 
 /** Copies the joined stream into an MP4 container without re-encoding. */
-async function remux(input: string, output: string): Promise<void> {
+async function remux(input: string, output: string, metadata: Record<string, string> = {}): Promise<void> {
   const { code, stderr } = await ffmpeg([
     "-hide_banner", "-loglevel", "error", "-y",
     "-i", input,
     "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart",
+    ...Object.entries(metadata).flatMap(([key, value]) => ["-metadata", `${key}=${value}`]),
     "-f", "mp4", output,
   ]);
   if (code !== 0) throw new HlsError(`ffmpeg could not convert the stream: ${stderr.trim().split("\n").pop() ?? ""}`);
