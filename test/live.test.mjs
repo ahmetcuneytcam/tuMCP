@@ -12,6 +12,8 @@ import {
   lectureFileNames,
   liveSemester,
   parseLectures,
+  ALLOW_STREAM_ENV,
+  STREAM_DOCS_URL,
   STREAM_NOTICE,
   streamAllowed,
   streamPlaylists,
@@ -229,4 +231,12 @@ test("writeStreamNotice writes the notice and merges the file list", async () =>
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("the README quotes the stream notice and documents the opt-in exactly as the code uses them", async () => {
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  assert.ok(readme.includes(`> ${STREAM_NOTICE}`));
+  assert.ok(readme.includes("## Saving lectures with downloads turned off"));
+  assert.ok(STREAM_DOCS_URL.endsWith("#saving-lectures-with-downloads-turned-off"));
+  assert.ok(readme.includes(`${ALLOW_STREAM_ENV}=1`));
 });

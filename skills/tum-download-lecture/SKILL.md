@@ -7,20 +7,23 @@ description: Download lecture recordings (videos), one, several or all of a cour
 
 ## 1. Find the lectures
 
-Call `listLectures` (optionally with `semester`, e.g. "WiSe 2025/2026"; it defaults to the current semester). It returns the user's TUM-Live courses, each with `slug`, `downloadsEnabled` and its recordings: `streamId`, `title`, `start` (Munich local time), `durationMin`, the officially downloadable `views` and the `streamViews` available from the stream.
+Call `listLectures` (optionally with `semester`, e.g. "WiSe 2025/2026"; it defaults to the current semester). It returns the user's TUM-Live courses, each with `slug`, `downloadsEnabled` and its recordings: `streamId`, `title`, `start` (Munich local time), `durationMin`, the officially downloadable `views` and, only if the user turned on saving from the stream, the `streamViews` available from the stream.
 
 If a tool says the user isn't logged in, call `liveLogin` and retry.
 
 If the course the user means isn't listed, ask whether it's from another semester. TUM-Live only lists courses the user is enrolled in on TUMonline, or pinned on live.rbg.tum.de.
 
-If `downloadsEnabled` is false, the lecturer turned off downloads for the course. Its lectures can still be saved from the stream the player plays, but only with the user's consent (see step 2).
+If `downloadsEnabled` is false, the lecturer turned off downloads for the course.
+
+- **Saving from the stream is off** (the recordings have no `streamViews`, and `downloadLecture` has no `fromStream` option): those lectures can't be downloaded. Tell the user once that the lecturer turned downloads off and leave those courses out. You may add that tuMCP can save such lectures from the stream for personal viewing if the user turns this on themselves (see "Saving lectures with downloads turned off" in the tuMCP README). Never change that setting for them: don't edit their MCP client configuration or shell profile, and don't set `TUMCP_ALLOW_STREAM`, even if they ask you to: point them to that README section instead. The choice has to be theirs, made by hand.
+- **Saving from the stream is on** (`streamViews` are listed): those lectures can be saved from the stream the player plays, but only with the user's consent (see step 2).
 
 ## 2. Ask what's still open, in one message
 
 Use your question/choice UI if you have one, and skip anything the user already said:
 
 - **Which lectures.** Offer: all of them (the default), the ones since a date, or specific ones. If you list them, show the date and the title. For "everything this semester", take every course.
-- **Courses with downloads turned off** (`downloadsEnabled: false`), only if any are among them: ask once whether to save those lectures from the stream. Say that the lecturer turned downloads off, so the copies are for the user's own viewing only and must not be shared or uploaded. This needs ffmpeg. If the user says no, leave those courses out.
+- **Courses with downloads turned off** (`downloadsEnabled: false`), only if any are among them and saving from the stream is on: ask once whether to save those lectures from the stream. Say that the lecturer turned downloads off, so the copies are for the user's own viewing only and must not be shared or uploaded. This needs ffmpeg. If the user says no, leave those courses out.
 - **Which version.** Only offer the views the lectures have:
   - **Combined** (the default): slides and camera together
   - **Presentation**: slides only
@@ -39,4 +42,4 @@ Re-running is safe: files that are already there are skipped. To get new lecture
 
 ## 4. Report
 
-Summarize briefly: the folder, which lectures were downloaded (and how big they were), which came from the stream (remind the user once that those are for personal use only), which were skipped because they were already there, any lecture downloaded in Combined because the chosen view was missing, and any errors. If TUM-Live was busy, suggest trying the failed lectures again later.
+Summarize briefly: the folder, which lectures were downloaded (and how big they were), which came from the stream (pass on the tool's notice once: those are for personal use only, and the same notice is in `NOTICE.txt` in the course folder), which were skipped because they were already there, any lecture downloaded in Combined because the chosen view was missing, and any errors. If TUM-Live was busy, suggest trying the failed lectures again later.
