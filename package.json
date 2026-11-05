@@ -1,7 +1,7 @@
 {
   "name": "tumcp",
   "version": "0.3.0",
-  "description": "MCP server for TUM services (TUM Moodle, TUMonline, TUM-Live)",
+  "description": "Unofficial MCP server for TUM services (TUM Moodle, TUMonline, TUM-Live). Not affiliated with or endorsed by TUM.",
   "license": "MIT",
   "author": {
     "name": "Ahmet Cüneyt Cam",
