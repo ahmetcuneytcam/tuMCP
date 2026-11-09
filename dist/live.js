@@ -25,12 +25,13 @@ const STALL_TIMEOUT_MS = 3 * 60 * 1000;
 const MAX_BUSY_RETRIES = 5;
 /** Signed download URLs are valid for 7 hours; fetch new ones well before. */
 const URL_REFRESH_MS = 60 * 60 * 1000;
-/** The environment variable with which the user (never the agent) allows saving lectures from the stream. */
+/** The environment variable with which the user allows saving lectures from the stream. */
 export const ALLOW_STREAM_ENV = "TUMCP_ALLOW_STREAM";
 export const STREAM_DOCS_URL = "https://github.com/ahmetcuneytcam/tuMCP#saving-lectures-with-downloads-turned-off";
 /**
  * Whether the user enabled saving lectures whose lecturer turned downloads off. It is read from the environment the
- * MCP client starts tuMCP with, so only the user can turn it on, in their client configuration.
+ * MCP client starts tuMCP with, so it can't be turned on through a tool call; the user is meant to set it in their
+ * client configuration.
  */
 export function streamAllowed(env = process.env) {
     return env[ALLOW_STREAM_ENV] === "1";
@@ -368,7 +369,7 @@ export async function downloadLectures(o) {
     const allowStream = streamAllowed();
     // The tool doesn't offer `fromStream` then; this guards every other caller.
     if (o.fromStream && !allowStream) {
-        throw new Error(`Saving lectures from the stream is turned off. Only the user can turn it on (${ALLOW_STREAM_ENV}=1 in their ` +
+        throw new Error(`Saving lectures from the stream is turned off. It can't be turned on through this tool; that's up to the user (${ALLOW_STREAM_ENV}=1 in their ` +
             `MCP client configuration, see ${STREAM_DOCS_URL}). Don't change that setting for them. Nothing was downloaded.`);
     }
     const semester = liveSemester(o.semester);
@@ -508,8 +509,8 @@ export function downloadsOffMessage(courseName, semesterLabel, allowStream) {
             "only be saved from the stream the player plays (`fromStream: true`, needs ffmpeg). Ask the user first: the " +
             "copies are for their own viewing only. Nothing was downloaded."
         : `The lecturer has not enabled downloads for "${courseName}" (${semesterLabel}) on TUM-Live, so its lectures ` +
-            "can't be downloaded. Nothing was downloaded. (Saving them from the stream is turned off; only the user can " +
-            `turn it on, see ${STREAM_DOCS_URL}. Don't change that setting for them.)`;
+            "can't be downloaded. Nothing was downloaded. (Saving them from the stream is turned off; turning it on is up to " +
+            `the user, see ${STREAM_DOCS_URL}. Don't change that setting for them.)`;
 }
 /** Why a download run ended before its last lecture, for the report. */
 function stopReason(e, left) {

@@ -147,7 +147,7 @@ Optional: git (for `downloadCourse`, which keeps each course's history) and ffmp
 
 ## Saving lectures with downloads turned off
 
-Some lecturers turn off downloads for their TUM-Live course. tuMCP can still save those lectures from the stream the video player plays, for your own viewing. **This is off by default, and only you can turn it on**: your agent can't, because the setting isn't a tool option but an environment variable of the MCP server. As long as it is off, the agent doesn't even see the option.
+Some lecturers turn off downloads for their TUM-Live course. tuMCP can still save those lectures from the stream the video player plays, for your own viewing. **This is off by default, and it can't be turned on through the tool; it's meant to be set by you.** The setting is an environment variable of the MCP server, not a tool option, and as long as it is off, the agent doesn't even see the option.
 
 To turn it on, set `TUMCP_ALLOW_STREAM=1` for tuMCP and restart your client. It also needs ffmpeg.
 

@@ -214,7 +214,7 @@ test("downloadsOffMessage only offers fromStream when the user allowed it", () =
   const off = downloadsOffMessage("GAD", "WiSe 2026/2027", false);
   assert.doesNotMatch(off, /fromStream/);
   assert.match(off, /Nothing was downloaded/);
-  assert.match(off, /only the user can turn it on/);
+  assert.match(off, /turning it on is up to\s+the user/);
   assert.match(downloadsOffMessage("GAD", "WiSe 2026/2027", true), /`fromStream: true`/);
 });
 
