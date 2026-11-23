@@ -45,4 +45,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Check that the committed dist/ matches src/
-        run: git diff --exit-code dist || { echo "::error::dist/ is out of date: run npm run build and commit dist/"; exit 1; }
+        run: |
+          git diff --exit-code dist || { echo "::error::dist/ is out of date: run npm run build and commit dist/"; exit 1; }
