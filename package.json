@@ -37,7 +37,7 @@
   ],
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test test/",
+    "test": "tsc && node --test",
     "start": "node bin/tumcp.js",
     "smoke": "node scripts/smoke.mjs"
   },
