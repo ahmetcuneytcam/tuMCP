@@ -25,7 +25,6 @@
     "modelcontextprotocol"
   ],
   "type": "module",
-  "main": "dist/index.js",
   "bin": {
     "tumcp": "bin/tumcp.js"
   },
