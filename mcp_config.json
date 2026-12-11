@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "tum": {
+    "tumcp": {
       "command": "node",
       "args": ["${PLUGIN_ROOT}/bin/tumcp.js"]
     }

@@ -15,7 +15,7 @@ You need [Node.js](https://nodejs.org) 22 or newer and [Google Chrome](https://w
 
 ```text
 Install the tuMCP MCP server for me. It is the npm package "tumcp", a stdio server started with
-"npx -y tumcp", named "tum". Instructions for each client: https://github.com/ahmetcuneytcam/tuMCP#install
+"npx -y tumcp", named "tumcp". Instructions for each client: https://github.com/ahmetcuneytcam/tuMCP#install
 ```
 
 Or pick your client:
@@ -30,7 +30,7 @@ claude plugin marketplace add ahmetcuneytcam/tuMCP
 claude plugin install tumcp@tumcp
 ```
 
-Only the MCP server: `claude mcp add --scope user tum -- npx -y tumcp`
+Only the MCP server: `claude mcp add --scope user tumcp -- npx -y tumcp`
 </details>
 
 <details>
@@ -43,20 +43,20 @@ codex plugin marketplace add ahmetcuneytcam/tuMCP
 codex plugin add tumcp@tumcp
 ```
 
-Only the MCP server: `codex mcp add tum -- npx -y tumcp`
+Only the MCP server: `codex mcp add tumcp -- npx -y tumcp`
 </details>
 
 <details>
 <summary><b>Cursor</b></summary>
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tum&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInR1bWNwIl19)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tumcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInR1bWNwIl19)
 
 Or add this to `~/.cursor/mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
   }
 }
 ```
@@ -65,12 +65,12 @@ Or add this to `~/.cursor/mcp.json`:
 <details>
 <summary><b>VS Code (GitHub Copilot)</b></summary>
 
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_tuMCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=tum&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22tumcp%22%5D%7D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_tuMCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=tumcp&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22tumcp%22%5D%7D)
 
 Or run:
 
 ```sh
-code --add-mcp '{"name":"tum","type":"stdio","command":"npx","args":["-y","tumcp"]}'
+code --add-mcp '{"name":"tumcp","type":"stdio","command":"npx","args":["-y","tumcp"]}'
 ```
 </details>
 
@@ -82,7 +82,7 @@ Open Settings → Developer → Edit Config (`~/Library/Application Support/Clau
 ```json
 {
   "mcpServers": {
-    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
   }
 }
 ```
@@ -92,7 +92,7 @@ Open Settings → Developer → Edit Config (`~/Library/Application Support/Clau
 <summary><b>Antigravity CLI</b></summary>
 
 ```sh
-agy mcp add tum -- npx -y tumcp
+agy mcp add tumcp -- npx -y tumcp
 ```
 
 To install it as a plugin with the skills, see [Install from source](#install-from-source).
@@ -106,7 +106,7 @@ Add this to `~/.gemini/settings.json`:
 ```json
 {
   "mcpServers": {
-    "tum": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
   }
 }
 ```
@@ -121,7 +121,7 @@ Add this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project)
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "tum": { "type": "local", "command": ["npx", "-y", "tumcp"] }
+    "tumcp": { "type": "local", "command": ["npx", "-y", "tumcp"] }
   }
 }
 ```
