@@ -3,19 +3,49 @@
   "version": "0.3.0",
   "description": "MCP server for TUM services (TUM Moodle, TUMonline, TUM-Live)",
   "license": "MIT",
+  "author": {
+    "name": "Ahmet Cüneyt Cam",
+    "email": "camahmetcuneyt@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahmetcuneytcam/tuMCP.git"
+  },
+  "homepage": "https://github.com/ahmetcuneytcam/tuMCP#readme",
+  "bugs": {
+    "url": "https://github.com/ahmetcuneytcam/tuMCP/issues"
+  },
+  "keywords": [
+    "tum",
+    "moodle",
+    "tumonline",
+    "tum-live",
+    "mcp",
+    "mcp-server",
+    "modelcontextprotocol"
+  ],
   "type": "module",
-  "private": true,
-  "main": "dist/index.js",
   "bin": {
     "tumcp": "bin/tumcp.js"
   },
+  "files": [
+    "bin",
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test test/",
-    "start": "node bin/tumcp.js"
+    "test": "tsc && node --test",
+    "start": "node bin/tumcp.js",
+    "smoke": "node scripts/smoke.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

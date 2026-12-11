@@ -2,13 +2,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { login } from "./auth.js";
 import { addDays, berlinToday, campusLogin, getCalendar, isRealDate } from "./campus.js";
 import { downloadCourses, EXTRAS } from "./download.js";
 import { downloadLectures, liveLogin, listLectures, VIEWS } from "./live.js";
 import { listCourses } from "./moodle.js";
-const server = new McpServer({ name: "tumcp", version: "0.3.0" });
+// The version lives only in package.json, which release-please bumps.
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const server = new McpServer({ name: "tumcp", version });
 const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 const errorText = (e) => text(e instanceof Error ? e.message : String(e), true);
 server.registerTool("tumLogin", {
