@@ -7,12 +7,15 @@ import { isAbsolute } from "node:path";
 import { login } from "./auth.js";
 import { addDays, berlinToday, campusLogin, getCalendar, isRealDate } from "./campus.js";
 import { downloadCourses, EXTRAS } from "./download.js";
-import { downloadLectures, liveLogin, listLectures, VIEWS } from "./live.js";
+import { downloadLectures, liveLogin, listLectures, streamAllowed, VIEWS } from "./live.js";
 import { listCourses } from "./moodle.js";
 
 // The version lives only in package.json, which release-please bumps.
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 const server = new McpServer({ name: "tumcp", version });
+
+// Saving lectures whose lecturer turned downloads off is only offered when the user enabled it in the client config.
+const allowStream = streamAllowed();
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], isError });
 const errorText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
@@ -184,9 +187,9 @@ server.registerTool(
   {
     description:
       "List the user's TUM-Live (live.rbg.tum.de) courses of a semester with their lecture recordings: `streamId`, title, " +
-      "start (Munich local time), duration, the officially downloadable `views` (Combined, Camera, Presentation) and the " +
-      "`streamViews` available with downloadLecture's `fromStream`. `downloadsEnabled: false` means the lecturer turned " +
-      "off downloads for that course. Requires liveLogin.",
+      "start (Munich local time), duration and the officially downloadable `views` (Combined, Camera, Presentation)" +
+      (allowStream ? ", and the `streamViews` available with downloadLecture's `fromStream`" : "") +
+      ". `downloadsEnabled: false` means the lecturer turned off downloads for that course. Requires liveLogin.",
     inputSchema: {
       semester: z
         .string()
@@ -211,9 +214,12 @@ server.registerTool(
       "Download lecture recordings of one TUM-Live course as MP4 files into <destination>/<semester>/<course>/. " +
       "Before calling, ask the user which lectures they want (`all`, or `streamIds` from listLectures), which view " +
       "(Combined, Camera or Presentation) and where to save them; never guess a destination. Each lecture takes a " +
-      "minute or more. Files already there are skipped. For courses with `downloadsEnabled: false`, lectures can only " +
-      "be saved from the stream with `fromStream: true` (needs ffmpeg): pass it only after the user agreed, as the " +
-      "lecturer turned downloads off and the copies are for the user's own viewing only.",
+      "minute or more. Files already there are skipped." +
+      (allowStream
+        ? " For courses with `downloadsEnabled: false`, lectures can only be saved from the stream with " +
+          "`fromStream: true` (needs ffmpeg): pass it only after the user agreed, as the lecturer turned downloads off " +
+          "and the copies are for the user's own viewing only."
+        : " Courses with `downloadsEnabled: false` can't be downloaded."),
     inputSchema: {
       course: z.string().describe("TUM-Live course slug, from listLectures"),
       semester: z.string().optional().describe("The course's semester as listLectures showed it. Defaults to the current semester"),
@@ -225,10 +231,13 @@ server.registerTool(
       all: z.boolean().optional().describe("Download every recording of the course instead of `streamIds`"),
       view: z.enum(VIEWS).default("Combined").describe("Which version to download; falls back to Combined when missing"),
       destination: z.string().describe("Absolute path of the folder the user chose"),
-      fromStream: z
-        .boolean()
-        .default(false)
-        .describe("Save lectures without an official download from the stream (needs ffmpeg). Only after the user agreed"),
+      // Only offered when the user allowed it, so the agent can't ask for it otherwise.
+      ...(allowStream && {
+        fromStream: z
+          .boolean()
+          .default(false)
+          .describe("Save lectures without an official download from the stream (needs ffmpeg). Only after the user agreed"),
+      }),
     },
   },
   async ({ course, semester, streamIds, all, view, destination, fromStream }, extra) => {

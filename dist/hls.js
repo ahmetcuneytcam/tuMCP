@@ -145,7 +145,7 @@ export async function downloadHls(url, path, o = {}) {
             await rename(joined, path);
             return;
         }
-        await remux(joined, `${path}.part`);
+        await remux(joined, `${path}.part`, o.metadata);
         await rename(`${path}.part`, path);
     }
     catch (e) {
@@ -175,11 +175,12 @@ export async function ensureFfmpeg() {
         throw new FfmpegMissingError();
 }
 /** Copies the joined stream into an MP4 container without re-encoding. */
-async function remux(input, output) {
+async function remux(input, output, metadata = {}) {
     const { code, stderr } = await ffmpeg([
         "-hide_banner", "-loglevel", "error", "-y",
         "-i", input,
         "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart",
+        ...Object.entries(metadata).flatMap(([key, value]) => ["-metadata", `${key}=${value}`]),
         "-f", "mp4", output,
     ]);
     if (code !== 0)

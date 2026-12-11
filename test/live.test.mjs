@@ -7,10 +7,17 @@ import {
   berlinDateTime,
   downloadFile,
   DownloadError,
+  downloadLectures,
+  downloadsOffMessage,
   lectureFileNames,
   liveSemester,
   parseLectures,
+  ALLOW_STREAM_ENV,
+  STREAM_DOCS_URL,
+  STREAM_NOTICE,
+  streamAllowed,
   streamPlaylists,
+  writeStreamNotice,
 } from "../dist/live.js";
 
 test("liveSemester maps labels and short forms to TUM-Live's year and term", () => {
@@ -175,4 +182,61 @@ test("streamPlaylists maps the player's playlists to views", () => {
     Camera: "https://edge.example/vod/11/CAM/playlist.m3u8?jwt=x",
   });
   assert.deepEqual(streamPlaylists(course.streams[0]), {});
+});
+
+test("saving from the stream needs TUMCP_ALLOW_STREAM=1 from the user", () => {
+  assert.equal(streamAllowed({}), false);
+  assert.equal(streamAllowed({ TUMCP_ALLOW_STREAM: "true" }), false);
+  assert.equal(streamAllowed({ TUMCP_ALLOW_STREAM: "1" }), true);
+});
+
+test("parseLectures leaves out streamViews when saving from the stream isn't allowed", () => {
+  const lectures = parseLectures(course, { streams: false });
+  assert.equal(lectures.length, 2);
+  for (const l of lectures) assert.equal("streamViews" in l, false);
+  assert.deepEqual(lectures[0].views, []);
+});
+
+test("downloadLectures refuses fromStream without the user's opt-in, before any network or login", async () => {
+  const saved = process.env.TUMCP_ALLOW_STREAM;
+  delete process.env.TUMCP_ALLOW_STREAM;
+  try {
+    await assert.rejects(
+      downloadLectures({ course: "gad", streamIds: [11], view: "Combined", destination: tmpdir(), fromStream: true }),
+      (e) => /turned off/.test(e.message) && /TUMCP_ALLOW_STREAM=1/.test(e.message) && /Don't change/.test(e.message),
+    );
+  } finally {
+    if (saved !== undefined) process.env.TUMCP_ALLOW_STREAM = saved;
+  }
+});
+
+test("downloadsOffMessage only offers fromStream when the user allowed it", () => {
+  const off = downloadsOffMessage("GAD", "WiSe 2026/2027", false);
+  assert.doesNotMatch(off, /fromStream/);
+  assert.match(off, /Nothing was downloaded/);
+  assert.match(off, /turning it on is up to\s+the user/);
+  assert.match(downloadsOffMessage("GAD", "WiSe 2026/2027", true), /`fromStream: true`/);
+});
+
+test("writeStreamNotice writes the notice and merges the file list", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tumcp-notice-"));
+  try {
+    await writeStreamNotice(dir, ["b.mp4", "a.mp4"]);
+    await writeStreamNotice(dir, ["c.mp4", "a.mp4"]);
+    const text = await readFile(join(dir, "NOTICE.txt"), "utf8");
+    assert.ok(text.startsWith(STREAM_NOTICE));
+    assert.match(text, /- a\.mp4\n- b\.mp4\n- c\.mp4\n$/);
+    await writeStreamNotice(dir, ["a.mp4"]);
+    assert.equal(await readFile(join(dir, "NOTICE.txt"), "utf8"), text);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the README quotes the stream notice and documents the opt-in exactly as the code uses them", async () => {
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  assert.ok(readme.includes(`> ${STREAM_NOTICE}`));
+  assert.ok(readme.includes("## Saving lectures with downloads turned off"));
+  assert.ok(STREAM_DOCS_URL.endsWith("#saving-lectures-with-downloads-turned-off"));
+  assert.ok(readme.includes(`${ALLOW_STREAM_ENV}=1`));
 });

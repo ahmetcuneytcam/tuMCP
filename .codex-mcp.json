@@ -3,7 +3,8 @@
     "tum": {
       "command": "node",
       "args": ["./bin/tumcp.js"],
-      "cwd": "."
+      "cwd": ".",
+      "env_vars": ["TUMCP_ALLOW_STREAM"]
     }
   }
 }

@@ -2,6 +2,8 @@
 
 Your TUM Moodle courses, TUMonline calendar and TUM-Live lecture recordings, inside your AI agent. tuMCP is an MCP server (plus a few skills) for Claude Code, Codex, Cursor, VS Code, Claude Desktop, Antigravity, Gemini CLI, OpenCode and any other MCP client.
 
+> **Unofficial.** tuMCP is an independent project. It is not made, endorsed or supported by the Technical University of Munich (TUM). See the [legal notice](#legal-notice).
+
 [![npm](https://img.shields.io/npm/v/tumcp)](https://www.npmjs.com/package/tumcp)
 [![CI](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml)
 
@@ -135,7 +137,27 @@ Add a stdio server named `tum` with command `npx` and arguments `-y tumcp`. On W
 
 **Then try:** *"Log me in to TUM Moodle and list my courses."* A Chrome window opens for the TUM login, and your agent takes it from there.
 
-Optional: git (for `downloadCourse`, which keeps each course's history) and ffmpeg (only for `downloadLecture` with `fromStream`, e.g. `brew install ffmpeg`).
+Optional: git (for `downloadCourse`, which keeps each course's history) and ffmpeg (only for [saving lectures with downloads turned off](#saving-lectures-with-downloads-turned-off), e.g. `brew install ffmpeg`).
+
+## Legal notice
+
+- **Unofficial.** tuMCP is an independent open-source project. It is not made, endorsed or supported by TUM, its IT services (including the RBG, which runs TUM-Live) or the TUM-Live team. "TUM" is only used to say which services it works with.
+- **For your own study only.** Moodle files, pages and lecture recordings are protected by copyright; the rights belong to the lecturers and TUM. tuMCP only downloads what your own TUM account can already open, for your personal use. Don't share, upload or publish what it downloads. This applies most of all to lectures saved from the stream (see below): their lecturer chose not to offer a download.
+- **Your responsibility.** You are responsible for using tuMCP in line with the law and TUM's rules for its IT services. tuMCP is provided "as is", without any warranty, under the [MIT license](LICENSE).
+
+## Saving lectures with downloads turned off
+
+Some lecturers turn off downloads for their TUM-Live course. tuMCP can still save those lectures from the stream the video player plays, for your own viewing. **This is off by default, and it can't be turned on through the tool; it's meant to be set by you.** The setting is an environment variable of the MCP server, not a tool option, and as long as it is off, the agent doesn't even see the option.
+
+To turn it on, set `TUMCP_ALLOW_STREAM=1` for tuMCP and restart your client. It also needs ffmpeg.
+
+- **Claude Code:** `claude mcp add --scope user -e TUMCP_ALLOW_STREAM=1 tum -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile (e.g. `~/.zshrc`).
+- **Codex:** `codex mcp add --env TUMCP_ALLOW_STREAM=1 tum -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile.
+- **Clients with a JSON config** (Cursor, VS Code, Claude Desktop, Gemini CLI, …): add `"env": { "TUMCP_ALLOW_STREAM": "1" }` next to `"command"` and `"args"`. OpenCode uses `"environment"` instead of `"env"`.
+
+Every lecture saved this way carries this notice, in the tool's report, in the MP4 file's metadata (`comment` and `copyright`) and in a `NOTICE.txt` in the course folder:
+
+> These lectures were saved from the TUM-Live stream although the lecturer did not offer a download. They are protected by copyright (the lecturer and TUM hold the rights) and are only for your own study: do not share, upload or publish them, not even in part.
 
 ## Tools
 
@@ -147,8 +169,8 @@ Optional: git (for `downloadCourse`, which keeps each course's history) and ffmp
 | `campusLogin` | Connects to TUMonline (campus.tum.de). Opens Chrome, where you enter your TUM ID and then activate the new token "tuMCP" (with the *Kalender* permission) under Token-Management. The token is saved to `~/.tumcp/campus.json`. |
 | `getCalendar` | Your personal TUMonline calendar (lectures, exercises, exams, own appointments) for a date range: optional `from` and `to` (`YYYY-MM-DD`), by default today and the next 7 days. Times are Munich local time. Cancelled events have `cancelled: true`. |
 | `liveLogin` | Logs in to TUM-Live (live.rbg.tum.de) via TUM Shibboleth in Chrome. The session is saved to `~/.tumcp/live.json`. |
-| `listLectures` | Your TUM-Live courses of a semester (optional `semester`, by default the current one; optional `course` slug) with their recordings: `streamId`, title, start, duration, the officially downloadable `views` (`Combined`, `Camera`, `Presentation`) and the `streamViews` available with `fromStream`. `downloadsEnabled: false` means the lecturer turned off downloads. |
-| `downloadLecture` | Downloads recordings of one course (`course` slug, `semester`), either `all: true` or the given `streamIds`, as MP4 files into `<destination>/<semester>/<course name>/<date> <time> – <title> (<view>).mp4`. Optional `view`, by default `Combined`. Files already there are skipped. With `fromStream: true`, lectures of courses with downloads turned off are saved from the stream the player plays (needs ffmpeg). |
+| `listLectures` | Your TUM-Live courses of a semester (optional `semester`, by default the current one; optional `course` slug) with their recordings: `streamId`, title, start, duration, the officially downloadable `views` (`Combined`, `Camera`, `Presentation`) and, only if you [turned it on](#saving-lectures-with-downloads-turned-off), the `streamViews` available with `fromStream`. `downloadsEnabled: false` means the lecturer turned off downloads. |
+| `downloadLecture` | Downloads recordings of one course (`course` slug, `semester`), either `all: true` or the given `streamIds`, as MP4 files into `<destination>/<semester>/<course name>/<date> <time> – <title> (<view>).mp4`. Optional `view`, by default `Combined`. Files already there are skipped. Only if you [turned it on](#saving-lectures-with-downloads-turned-off): with `fromStream: true`, lectures of courses with downloads turned off are saved from the stream the player plays (needs ffmpeg). |
 
 ## Skills
 
@@ -213,7 +235,9 @@ Your TUM ID and the token never reach the AI model. They are not tool arguments,
 
 TUM-Live (live.rbg.tum.de) runs [gocast](https://github.com/TUM-Dev/gocast). `liveLogin` opens its TUM login (`/saml/out`) in the same Chrome profile, so you are usually signed in right away, and saves the `jwt` session cookie (valid for 7 days). `listLectures` reads `/api/v2/courses/enrolled` and `/api/v2/courses/{slug}`, the API the website uses.
 
-Each recording comes with signed download links, one per version (combined, camera, presentation). TUM-Live only adds these links when the lecturer has enabled downloads for the course. tuMCP doesn't work around this. TUM-Live's server converts each recording to an MP4 before sending it, so no ffmpeg is needed locally. When too many downloads are running, the server asks the client to wait, and `downloadLecture` retries. When the lecturer turned downloads off, the API still gives the signed HLS playlist the player uses. With `fromStream: true`, `downloadLecture` fetches its MPEG-TS segments (about 20 seconds each, three at a time, in order, with retries) and remuxes them into an MP4 with `ffmpeg -c copy`, which doesn't re-encode. ffmpeg only reads the local file, so the signed links never appear in a process list. The lecturer chose not to offer downloads, so these copies are for your own viewing only: don't share or upload them. The agent asks you before using this option.
+Each recording comes with signed download links, one per version (combined, camera, presentation). TUM-Live only adds these links when the lecturer has enabled downloads for the course; by default, tuMCP only downloads lectures that have them. TUM-Live's server converts each recording to an MP4 before sending it, so no ffmpeg is needed locally. When too many downloads are running, the server asks the client to wait, and `downloadLecture` retries.
+
+When the lecturer turned downloads off, the API still gives the signed HLS playlist the player uses. Only if you [turned it on](#saving-lectures-with-downloads-turned-off) (`TUMCP_ALLOW_STREAM=1`), `downloadLecture` offers `fromStream`, and the agent asks you before using it. It then fetches the playlist's MPEG-TS segments (about 20 seconds each, three at a time, in order, with retries) and remuxes them into an MP4 with `ffmpeg -c copy`, which doesn't re-encode, writing the personal-use notice into the file's metadata. ffmpeg only reads the local file, so the signed links never appear in a process list. The lecturer chose not to offer downloads, so these copies are for your own viewing only: don't share or upload them.
 
 Files are written as `<name>.part` and renamed when complete, so a file with the final name is always whole and re-running skips it. The cookie and the signed links never reach the AI model.
 

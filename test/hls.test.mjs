@@ -126,9 +126,11 @@ test("downloadHls remuxes a real MPEG-TS stream to MP4", { skip: !hasFfmpeg && "
     const fetchImpl = async (url) =>
       url.includes(".m3u8") ? new Response(media(2)) : new Response(parts[Number(new URL(url).pathname.match(/(\d+)\.ts$/)[1])]);
     const out = join(dir, "out.mp4");
-    await downloadHls(BASE, out, { fetchImpl, sleep: noSleep });
+    await downloadHls(BASE, out, { fetchImpl, sleep: noSleep, metadata: { comment: "personal use only", copyright: "the lecturer" } });
     const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0", out]);
     assert.match(probe.stdout.toString(), /mp4/);
+    const tags = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format_tags=comment,copyright", "-of", "json", out]);
+    assert.deepEqual(JSON.parse(tags.stdout.toString()).format.tags, { comment: "personal use only", copyright: "the lecturer" });
     assert.deepEqual((await readdir(dir)).sort(), ["out.mp4", "src.ts"]);
   } finally {
     await rm(dir, { recursive: true, force: true });
