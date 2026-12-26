@@ -42,7 +42,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "publishConfig": {
     "access": "public"

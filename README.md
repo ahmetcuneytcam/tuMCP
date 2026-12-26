@@ -9,7 +9,7 @@ Your TUM Moodle courses, TUMonline calendar and TUM-Live lecture recordings, ins
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 22 or newer and [Google Chrome](https://www.google.com/chrome/) (for the TUM login). Nothing else to download: your agent starts tuMCP with `npx -y tumcp`.
+You need [Node.js](https://nodejs.org) 22.12 or newer and [Google Chrome](https://www.google.com/chrome/) (for the TUM login). Nothing else to download: your agent starts tuMCP with `npx -y tumcp`.
 
 **Easiest:** paste this into your agent and let it do the setup:
 
