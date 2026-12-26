@@ -130,7 +130,7 @@ Add this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project)
 <details>
 <summary><b>Any other MCP client</b></summary>
 
-Add a stdio server named `tum` with command `npx` and arguments `-y tumcp`. On Windows, if the client can't find `npx`, use command `cmd` with arguments `/c npx -y tumcp`.
+Add a stdio server named `tumcp` with command `npx` and arguments `-y tumcp`. On Windows, if the client can't find `npx`, use command `cmd` with arguments `/c npx -y tumcp`.
 </details>
 
 **Skills.** The Claude Code and Codex plugins include them. For any other agent, install them with `npx skills add ahmetcuneytcam/tuMCP -g` (works for OpenCode, Cursor, Gemini CLI, Antigravity and [many more](https://github.com/vercel-labs/skills)).
@@ -151,8 +151,8 @@ Some lecturers turn off downloads for their TUM-Live course. tuMCP can still sav
 
 To turn it on, set `TUMCP_ALLOW_STREAM=1` for tuMCP and restart your client. It also needs ffmpeg.
 
-- **Claude Code:** `claude mcp add --scope user -e TUMCP_ALLOW_STREAM=1 tum -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile (e.g. `~/.zshrc`).
-- **Codex:** `codex mcp add --env TUMCP_ALLOW_STREAM=1 tum -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile.
+- **Claude Code:** `claude mcp add --scope user -e TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile (e.g. `~/.zshrc`).
+- **Codex:** `codex mcp add --env TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile.
 - **Clients with a JSON config** (Cursor, VS Code, Claude Desktop, Gemini CLI, …): add `"env": { "TUMCP_ALLOW_STREAM": "1" }` next to `"command"` and `"args"`. OpenCode uses `"environment"` instead of `"env"`.
 
 Every lecture saved this way carries this notice, in the tool's report, in the MP4 file's metadata (`comment` and `copyright`) and in a `NOTICE.txt` in the course folder:
