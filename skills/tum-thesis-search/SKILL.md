@@ -45,9 +45,9 @@ curl -s "https://thesis.aet.cit.tum.de/api/v2/topics?page=0&limit=100&states=OPE
 4. **Find each chair's theses page.** Look for links or menu items named "Theses", "Open Theses", "Student Theses", "Thesis Topics", "Abschlussarbeiten", "Offene Arbeiten", "Teaching", "Lehre", "Students", "Jobs" or "Join us". Common paths include `/teaching/theses`, `/lehre/abschlussarbeiten` and `/en/<chair>/teaching/theses/`. Try both the English and German pages. If a chair links to thesis.aet instead, use step 1 for it.
 5. **Read the topics.** Open detail pages or linked PDFs when the listing is too terse to judge relevance or type. Note if a page says topics are only given on request, or if it looks outdated (e.g. it names a past semester).
 
-## 3. myTUM Schwarzes Brett (not supported yet)
+## 3. myTUM Schwarzes Brett (not searched)
 
-`portal.mytum.de/schwarzesbrett/diplomarbeiten` is only reachable from the Munich university network (MWN) or over eduVPN. It is **not yet supported** (TODO). Mention this once in the results so the user can check it manually.
+`portal.mytum.de/schwarzesbrett/diplomarbeiten` is only reachable from the Munich university network (MWN) or over eduVPN, so **don't search it**. Mention this once in the results so the user can check it manually.
 
 ## 4. Report
 
