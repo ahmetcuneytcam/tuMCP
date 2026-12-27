@@ -4,7 +4,7 @@ Your TUM Moodle courses, TUMonline calendar and TUM-Live lecture recordings, ins
 
 > **Unofficial.** tuMCP is an independent project. It is not made, endorsed or supported by the Technical University of Munich (TUM). See the [legal notice](#legal-notice).
 
-[![npm](https://img.shields.io/npm/v/tumcp)](https://www.npmjs.com/package/tumcp)
+[![npm](https://img.shields.io/npm/v/tumcp-server)](https://www.npmjs.com/package/tumcp-server)
 [![CI](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmetcuneytcam/tuMCP/actions/workflows/ci.yml)
 
 ## What you can ask
@@ -28,8 +28,8 @@ You need:
 **Easiest:** paste this into your agent and let it do the setup:
 
 ```text
-Install the tuMCP MCP server for me. It is the npm package "tumcp", a stdio server started with
-"npx -y tumcp", named "tumcp". Instructions for each client: https://github.com/ahmetcuneytcam/tuMCP#install
+Install the tuMCP MCP server for me. It is the npm package "tumcp-server", a stdio server started with
+"npx -y tumcp-server", named "tumcp". Instructions for each client: https://github.com/ahmetcuneytcam/tuMCP#install
 ```
 
 Or pick your client:
@@ -44,7 +44,7 @@ claude plugin marketplace add ahmetcuneytcam/tuMCP
 claude plugin install tumcp@tumcp
 ```
 
-Only the MCP server: `claude mcp add --scope user tumcp -- npx -y tumcp`
+Only the MCP server: `claude mcp add --scope user tumcp -- npx -y tumcp-server`
 </details>
 
 <details>
@@ -57,20 +57,20 @@ codex plugin marketplace add ahmetcuneytcam/tuMCP
 codex plugin add tumcp@tumcp
 ```
 
-Only the MCP server: `codex mcp add tumcp -- npx -y tumcp`
+Only the MCP server: `codex mcp add tumcp -- npx -y tumcp-server`
 </details>
 
 <details>
 <summary><b>Cursor</b></summary>
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tumcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInR1bWNwIl19)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tumcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInR1bWNwLXNlcnZlciJdfQ==)
 
 Or add this to `~/.cursor/mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp-server"] }
   }
 }
 ```
@@ -79,12 +79,12 @@ Or add this to `~/.cursor/mcp.json`:
 <details>
 <summary><b>VS Code (GitHub Copilot)</b></summary>
 
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_tuMCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=tumcp&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22tumcp%22%5D%7D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_tuMCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=tumcp&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22tumcp-server%22%5D%7D)
 
 Or run:
 
 ```sh
-code --add-mcp '{"name":"tumcp","type":"stdio","command":"npx","args":["-y","tumcp"]}'
+code --add-mcp '{"name":"tumcp","type":"stdio","command":"npx","args":["-y","tumcp-server"]}'
 ```
 </details>
 
@@ -96,7 +96,7 @@ Open Settings → Developer → Edit Config (`~/Library/Application Support/Clau
 ```json
 {
   "mcpServers": {
-    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp-server"] }
   }
 }
 ```
@@ -106,7 +106,7 @@ Open Settings → Developer → Edit Config (`~/Library/Application Support/Clau
 <summary><b>Antigravity CLI</b></summary>
 
 ```sh
-agy mcp add tumcp -- npx -y tumcp
+agy mcp add tumcp -- npx -y tumcp-server
 ```
 
 To install it as a plugin with the skills, see [Install from source](#install-from-source).
@@ -120,7 +120,7 @@ Add this to `~/.gemini/settings.json`:
 ```json
 {
   "mcpServers": {
-    "tumcp": { "command": "npx", "args": ["-y", "tumcp"] }
+    "tumcp": { "command": "npx", "args": ["-y", "tumcp-server"] }
   }
 }
 ```
@@ -135,7 +135,7 @@ Add this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project)
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "tumcp": { "type": "local", "command": ["npx", "-y", "tumcp"] }
+    "tumcp": { "type": "local", "command": ["npx", "-y", "tumcp-server"] }
   }
 }
 ```
@@ -144,7 +144,7 @@ Add this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project)
 <details>
 <summary><b>Any other MCP client</b></summary>
 
-Add a stdio server named `tumcp` with command `npx` and arguments `-y tumcp`. On Windows, if the client can't find `npx`, use command `cmd` with arguments `/c npx -y tumcp`.
+Add a stdio server named `tumcp` with command `npx` and arguments `-y tumcp-server`. On Windows, if the client can't find `npx`, use command `cmd` with arguments `/c npx -y tumcp-server`.
 </details>
 
 ## Privacy
@@ -209,8 +209,8 @@ Some lecturers turn off downloads for their TUM-Live course. tuMCP can still sav
 
 To turn it on, set `TUMCP_ALLOW_STREAM=1` for tuMCP and restart your client. It also needs ffmpeg (e.g. `brew install ffmpeg`).
 
-- **Claude Code:** `claude mcp add --scope user -e TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile (e.g. `~/.zshrc`).
-- **Codex:** `codex mcp add --env TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile.
+- **Claude Code:** `claude mcp add --scope user -e TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp-server`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile (e.g. `~/.zshrc`).
+- **Codex:** `codex mcp add --env TUMCP_ALLOW_STREAM=1 tumcp -- npx -y tumcp-server`, or with the plugin: add `export TUMCP_ALLOW_STREAM=1` to your shell profile.
 - **Clients with a JSON config** (Cursor, VS Code, Claude Desktop, Gemini CLI, …): add `"env": { "TUMCP_ALLOW_STREAM": "1" }` next to `"command"` and `"args"`. OpenCode uses `"environment"` instead of `"env"`.
 
 Every lecture saved this way carries this notice, in the tool's report, in the MP4 file's metadata (`comment` and `copyright`) and in a `NOTICE.txt` in the course folder:

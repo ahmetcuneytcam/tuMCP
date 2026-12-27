@@ -24,7 +24,7 @@ const missing = Object.keys(dependencies).filter((d) => !hasDep(d));
 if (missing.length) {
   // Installed by npm/npx: npm manages the dependencies, never run `npm ci` inside its tree.
   if (root.split(sep).includes("node_modules")) {
-    console.error(`tumcp: missing dependencies (${missing.join(", ")}); reinstall tumcp, e.g. \`npx -y tumcp@latest\``);
+    console.error(`tumcp: missing dependencies (${missing.join(", ")}); reinstall it, e.g. \`npx -y tumcp-server@latest\``);
     process.exit(1);
   }
   console.error("tumcp: installing dependencies…");

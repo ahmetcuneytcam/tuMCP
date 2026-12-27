@@ -1,5 +1,5 @@
 {
-  "name": "tumcp",
+  "name": "tumcp-server",
   "version": "0.3.0",
   "description": "Unofficial MCP server for TUM services (TUM Moodle, TUMonline, TUM-Live). Not affiliated with or endorsed by TUM.",
   "license": "MIT",

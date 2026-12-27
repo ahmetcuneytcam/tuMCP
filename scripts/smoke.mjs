@@ -1,5 +1,5 @@
 // End-to-end check of the published package: packs tuMCP, starts it the way a new user's MCP client does
-// (`npx -y tumcp`, from an empty directory with an empty npm cache) and lists its tools over stdio.
+// (`npx -y tumcp-server`, from an empty directory with an empty npm cache) and lists its tools over stdio.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,10 +36,10 @@ try {
   }
   console.error(`smoke: packed ${pack.filename} (${files.length} files)`);
 
-  // 2. Start it like `npx -y tumcp`, with a fresh cache so nothing from this machine is reused.
+  // 2. Start it like `npx -y tumcp-server`, with a fresh cache so nothing from this machine is reused.
   const transport = new StdioClientTransport({
     command: "npx",
-    args: ["-y", "--package", join(work, pack.filename), "tumcp"],
+    args: ["-y", `file:${join(work, pack.filename)}`], // without "file:", npx runs the path as a command
     cwd: work,
     env: { ...process.env, npm_config_cache: join(work, "npm-cache"), npm_config_update_notifier: "false" },
     stderr: "inherit",

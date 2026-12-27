@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # Packs the package and starts it like a new user's MCP client does: npx -y tumcp.
+      # Packs the package and starts it like a new user's MCP client does: npx -y tumcp-server.
       - run: npm run smoke
 
   dist:

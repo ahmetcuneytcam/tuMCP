@@ -5,7 +5,8 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "tumcp",
+      "package-name": "tumcp-server",
+      "component": "tumcp",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false,
       "changelog-path": "CHANGELOG.md",
