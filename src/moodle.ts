@@ -1,4 +1,4 @@
-import { getSession, isLoggedInUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { getSession, isLoggedInUrl, isMoodleUrl, MOODLE_HOST, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
 import { Registry, RegistryDamagedError } from "./registry.js";
 import { parseSemesters, semesterFromShortname, semesterKey, type SemesterInfo } from "./semester.js";
 
@@ -36,6 +36,7 @@ const MAX_REDIRECTS = 10;
 
 /**
  * Fetches a Moodle page or file with the session cookie, following redirects within Moodle only.
+ * Refuses any other site: links in course content are written by users and must not receive the cookie.
  * With `redirect: "manual"` the first redirect is returned as is (e.g. to read a link's target).
  * Throws NotAuthenticatedError when Moodle bounces the request to a login page.
  */
@@ -45,6 +46,7 @@ export async function moodleFetch(
 ): Promise<Response> {
   const { cookie } = await getSession();
   let url = new URL(pathOrUrl, MOODLE_URL);
+  if (!isMoodleUrl(url)) throw new Error(`Refused to send the Moodle session outside Moodle: ${url.href}`);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     const res = await fetch(url, {
       redirect: "manual",
@@ -68,7 +70,7 @@ export async function moodleFetch(
       return new Response(null, { status: res.status, headers: res.headers });
     }
     if (toLogin) throw new NotAuthenticatedError();
-    if (next.host !== MOODLE_HOST) throw new Error(`${url.href} redirected outside Moodle to ${next.href}`);
+    if (!isMoodleUrl(next)) throw new Error(`${url.href} redirected outside Moodle to ${next.href}`);
     url = next;
   }
   throw new Error(`Too many redirects for ${pathOrUrl}`);

@@ -16,6 +16,10 @@ export class NotAuthenticatedError extends Error {
         super(message);
     }
 }
+/** True for https URLs on Moodle itself, the only ones that may receive the session cookie. */
+export function isMoodleUrl(url) {
+    return url.origin === MOODLE_URL;
+}
 /** True once the browser has landed on a logged-in Moodle page. */
 export function isLoggedInUrl(url) {
     return (url.host === MOODLE_HOST &&

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { posix } from "node:path";
-import { sectionIndexes } from "../dist/download.js";
+import { parse } from "node-html-parser";
+import { sectionIndexes, uniqueLinks } from "../dist/download.js";
 
 const section = (id, number, title, cmlist, parentsectionid = null) => ({
   id, number, title, cmlist, parentsectionid, component: null, sectionurl: `https://moodle/s${id}`,
@@ -46,4 +47,14 @@ test("an empty subsection is not linked", () => {
   assert.equal(files.size, 1);
   assert.doesNotMatch(files.get("w1/_section.md"), /Later/);
   assert.equal(links.length, 1);
+});
+
+test("only links to Moodle itself count as course files", () => {
+  const html = `
+    <a href="https://www.moodle.tum.de/pluginfile.php/1/mod_folder/content/0/a.pdf?forcedownload=1">a</a>
+    <a href="/pluginfile.php/1/mod_folder/content/0/a.pdf">same file</a>
+    <a href="https://evil.example/mod_folder/content/0/b.pdf">other site</a>`;
+  assert.deepEqual(uniqueLinks(parse(html).querySelectorAll("a")).map(String), [
+    "https://www.moodle.tum.de/pluginfile.php/1/mod_folder/content/0/a.pdf",
+  ]);
 });

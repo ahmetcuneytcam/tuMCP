@@ -2,7 +2,7 @@ import { parse } from "node-html-parser";
 import TurndownService from "turndown";
 import { access } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { MOODLE_URL, NotAuthenticatedError } from "./auth.js";
+import { isMoodleUrl, MOODLE_URL, NotAuthenticatedError } from "./auth.js";
 import { CourseLookup, getCourseState, moodleFetch, moodlePage, semesterOf } from "./moodle.js";
 import { Registry, RegistryDamagedError } from "./registry.js";
 import { semesterFolder } from "./semester.js";
@@ -206,6 +206,8 @@ class Downloader {
                 if (a.closest("[data-region='post']") !== post)
                     continue;
                 const url = new URL(a.getAttribute("href"), MOODLE_URL);
+                if (!isMoodleUrl(url))
+                    continue;
                 const path = await this.file(`forumpost:${post.getAttribute("data-post-id")}/${fileNameOf(url)}`, posix.join(forumDir, "attachments"), url.href);
                 attachments.push(`- ${mdLink(fileNameOf(url), posix.relative(forumDir, path))}`);
             }
@@ -217,10 +219,13 @@ class Downloader {
         await this.store.put(`forum:d${id}`, forumDir, `${date} ${subject}.md`.trim(), Buffer.from(sections.join("\n\n") + "\n"));
     }
 }
-function uniqueLinks(anchors) {
+/** The anchors' distinct Moodle URLs without their query. Links to other sites are left out: they aren't course files. */
+export function uniqueLinks(anchors) {
     const seen = new Map();
     for (const a of anchors) {
         const url = new URL(a.getAttribute("href"), MOODLE_URL);
+        if (!isMoodleUrl(url))
+            continue;
         url.search = "";
         seen.set(url.href, url);
     }
