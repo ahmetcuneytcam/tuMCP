@@ -8,12 +8,12 @@ import { Registry, RegistryDamagedError } from "../dist/registry.js";
 test("remembers where each course was downloaded", async () => {
   const file = join(await mkdtemp(join(tmpdir(), "tumcp-test-")), "courses.json");
   const registry = await Registry.load(file);
-  assert.equal(registry.get(116767), undefined);
+  assert.equal(registry.get(100001), undefined);
   const record = { name: "DWT", destination: "/u", folder: "/u/SoSe 2026/DWT", extras: ["forums"], lastSynced: "2026-11-02T00:00:00Z" };
-  registry.set(116767, record);
+  registry.set(100001, record);
   await registry.save();
-  assert.deepEqual((await Registry.load(file)).get(116767), record);
-  assert.ok(JSON.parse(await readFile(file, "utf8")).courses["116767"]);
+  assert.deepEqual((await Registry.load(file)).get(100001), record);
+  assert.ok(JSON.parse(await readFile(file, "utf8")).courses["100001"]);
 });
 
 test("a missing record file starts empty", async () => {
